@@ -18,6 +18,7 @@ type Feature = {
     osm_key: string;
     osm_value: string;
     name?: string;
+    brand?: string;
     housenumber?: string;
     street?: string;
     city?: string;
@@ -52,6 +53,20 @@ export async function describePlace(coordinate: Coordinate, signal?: AbortSignal
   if (!found) return pinnedPlace(coordinate);
   const name = distanceBetween(coordinate, found) > 100 ? `Near ${found.name}` : found.name;
   return { ...pinnedPlace(coordinate), name, detail: found.detail };
+}
+
+/** Places of one kind around a point, by their OpenStreetMap tags. The nearest come first. */
+export async function placesAround(
+  { latitude, longitude }: Coordinate, tags: string[], kilometers: number, unnamed: string, signal?: AbortSignal,
+): Promise<Place[]> {
+  const wanted = tags.map((tag) => `&osm_tag=${tag}`).join('');
+  const features = await askPhoton(
+    `/reverse?lat=${latitude.toFixed(2)}&lon=${longitude.toFixed(2)}&radius=${kilometers}&limit=40&lang=en${wanted}`, signal,
+  );
+  return features.flatMap((feature) => {
+    const { name, brand } = feature.properties;
+    return toPlace({ ...feature, properties: { ...feature.properties, name: name ?? brand ?? unnamed } }) ?? [];
+  });
 }
 
 function pinnedPlace({ latitude, longitude }: Coordinate): Place {

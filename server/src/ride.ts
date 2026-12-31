@@ -2,8 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { distanceBetween } from '../../src/ride.ts';
 import {
   closeCodes, limits, ping, pong,
-  type ClientMessage, type ErrorCode, type LiveRider, type Membership, type NewRider, type RideEvent, type RidePhase,
-  type Regroup, type RidePlan, type RidePreview, type RideSnapshot, type RiderPosition, type ServerMessage,
+  type ChatMessage, type ClientMessage, type ErrorCode, type LiveRider, type Membership, type NewRider, type RideEvent, type RidePhase,
+  type Jam, type Regroup, type RidePlan, type RidePreview, type RideSnapshot, type RiderPosition, type ServerMessage,
 } from '../../src/live/protocol.ts';
 import type { Club } from './club.ts';
 import { hashToken, newToken } from './tokens.ts';
@@ -47,6 +47,7 @@ type StoredRide = {
   startedAt: number | null;
   endedAt: number | null;
   regroup: Regroup | null;
+  jam?: Jam | null;
   /** In the order they joined. The first one is the captain. */
   riders: StoredRider[];
 };
@@ -69,6 +70,7 @@ const allowances = {
 export class Ride extends DurableObject<Env> {
   private ride: StoredRide | null;
   private plan: RidePlan | null;
+  private chat: ChatMessage[];
   private savedAt = 0;
   private readyAt = new Map<string, number>();
 
@@ -77,6 +79,7 @@ export class Ride extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(ping, pong));
     this.ride = ctx.storage.kv.get<StoredRide>('ride') ?? null;
     this.plan = ctx.storage.kv.get<RidePlan>('plan') ?? null;
+    this.chat = ctx.storage.kv.get<ChatMessage[]>('chat') ?? [];
     for (const socket of ctx.getWebSockets()) {
       const { riderId, position, anchor } = socket.deserializeAttachment() as Attachment;
       const rider = this.ride?.riders.find(({ id }) => id === riderId);
@@ -153,6 +156,7 @@ export class Ride extends DurableObject<Env> {
     }
     if (ride.phase !== 'ended' && !wasOnline) this.sendRider(rider, rider.id);
     this.sendRide([server]);
+    if (this.chat.length) this.send([server], { type: 'chat', messages: this.chat });
     if (ride.phase === 'ended') server.close(closeCodes.ended, 'ended');
     return new Response(null, { status: 101, webSocket: client, headers: { 'Sec-WebSocket-Protocol': 'ride' } });
   }
@@ -229,11 +233,25 @@ export class Ride extends DurableObject<Env> {
         this.sendRider(rider);
         if (message.status) this.announce(rider, { kind: 'status', status: message.status });
         return null;
-      case 'message':
-        this.announce(rider, { kind: 'message', text: message.text });
+      case 'message': {
+        const { id, at } = this.announce(rider, { kind: 'message', text: message.text });
+        const said = { id, at, riderId: rider.id, riderName: rider.name, text: message.text };
+        this.saveChat([...this.chat, said].slice(-limits.chat));
+        this.send([socket], { type: 'chat', messages: [said] });
         return null;
+      }
       case 'voice':
         this.send(this.others(rider), { ...message, id: crypto.randomUUID(), riderId: rider.id, riderName: rider.name });
+        return null;
+      case 'jam':
+        if (ride.phase === 'ended') return 'bad-request';
+        if (message.url === null) {
+          if (!ride.jam) return null;
+          if (ride.jam.riderId !== rider.id && rider !== ride.riders[0]) return 'not-allowed';
+        }
+        ride.jam = message.url === null ? null : { url: message.url, riderId: rider.id, since: now };
+        this.save();
+        this.send(this.ctx.getWebSockets(), { type: 'jam', jam: ride.jam });
         return null;
       case 'leave':
         await this.dropRider(ride, rider, 'left');
@@ -299,6 +317,7 @@ export class Ride extends DurableObject<Env> {
     const sockets = this.ctx.getWebSockets(rider.id);
     // Whoever is captain next was not the one who asked, and may not know where that was.
     if (rider === ride.riders[0]) ride.regroup = null;
+    if (rider.id === ride.jam?.riderId) ride.jam = null;
     ride.riders = ride.riders.filter((other) => other !== rider);
     this.close(sockets, reason);
     if (!ride.riders.length) return this.forget();
@@ -311,8 +330,10 @@ export class Ride extends DurableObject<Env> {
     ride.phase = 'ended';
     ride.endedAt = Date.now();
     ride.regroup = null;
+    ride.jam = null;
     for (const rider of ride.riders) Object.assign(rider, { sharing: false, status: null, position: null, anchor: null });
     this.save();
+    this.saveChat([]);
     await this.setAlarm();
     this.sendRide();
     this.close(this.ctx.getWebSockets(), 'ended');
@@ -321,6 +342,7 @@ export class Ride extends DurableObject<Env> {
   private forget() {
     this.ride = null;
     this.plan = null;
+    this.chat = [];
     // Also cancels the alarm.
     return this.ctx.storage.deleteAll();
   }
@@ -336,7 +358,7 @@ export class Ride extends DurableObject<Env> {
 
   private allow({ id }: StoredRider, message: ClientMessage | null, now: number) {
     const kind = message?.type === 'position' || message?.type === 'voice' ? message.type
-      : message?.type === 'message' || message?.type === 'regroup' ? 'text' : 'other';
+      : message?.type === 'message' || message?.type === 'regroup' || message?.type === 'jam' ? 'text' : 'other';
     const { burst, seconds } = allowances[kind];
     const key = `${id} ${kind}`;
     const next = Math.max(this.readyAt.get(key) ?? 0, now - burst * seconds * 1000) + seconds * 1000;
@@ -353,6 +375,11 @@ export class Ride extends DurableObject<Env> {
   private savePlan(plan: RidePlan) {
     this.plan = plan;
     this.ctx.storage.kv.put('plan', plan);
+  }
+
+  private saveChat(chat: ChatMessage[]) {
+    this.chat = chat;
+    this.ctx.storage.kv.put('chat', chat);
   }
 
   private remember(socket: WebSocket, { id, position, anchor }: StoredRider) {
@@ -393,10 +420,9 @@ export class Ride extends DurableObject<Env> {
 
   /** Tells everyone except the rider it is about. */
   private announce(rider: StoredRider, event: Unsigned<RideEvent>) {
-    this.send(this.others(rider), {
-      type: 'event',
-      event: { id: crypto.randomUUID(), at: Date.now(), riderId: rider.id, riderName: rider.name, ...event },
-    });
+    const stamp = { id: crypto.randomUUID(), at: Date.now() };
+    this.send(this.others(rider), { type: 'event', event: { ...stamp, riderId: rider.id, riderName: rider.name, ...event } });
+    return stamp;
   }
 
   private send(sockets: WebSocket[], message: Unstamped<ServerMessage>) {

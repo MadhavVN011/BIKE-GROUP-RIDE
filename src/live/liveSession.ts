@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
 import { gapPhrase, measureRoute, type Coordinate, type Route, type RouteData } from '../group/groupRide.ts';
 import {
-  addAlert, eventAlert, newStatusAlerts, openAlerts, planChange, regroupAlert, sameRoute, type SeenStatuses,
+  addAlert, eventAlert, jamAlert, newStatusAlerts, openAlerts, planChange, regroupAlert, sameRoute, type SeenStatuses,
 } from './alerts.ts';
 import type { LiveAlert, RecentUpdate } from './liveView.ts';
 import { clearNotifications, notify, remindOfRide, say } from './notify.ts';
@@ -46,6 +46,8 @@ export type LiveInfo = {
   recent: RecentUpdate[];
   /** For the last request to regroup this phone heard. */
   regroup: RegroupProgress | null;
+  /** The time of the newest message this rider has read. */
+  chatRead: number;
   /** The way back to the route, for a rider who left it. */
   detour: { route: Route; distance: number } | null;
 };
@@ -56,7 +58,7 @@ const usableAccuracy = 100;
 const routineAlertMs = 6000;
 const recentKept = 20;
 
-let info: LiveInfo = { restored: false, you: null, alerts: [], recent: [], regroup: null, detour: null };
+let info: LiveInfo = { restored: false, you: null, alerts: [], recent: [], regroup: null, chatRead: 0, detour: null };
 let rideAlerts = createRideAlerts();
 const detourDeps = {
   find: findWayBack,
@@ -71,6 +73,8 @@ let detours = createDetours(detourDeps);
 let seenStatuses: SeenStatuses = {};
 /** To tell riders what changed, also when that happened while the app was closed. */
 let knownPlan: RidePlan | undefined;
+/** The last Jam this phone told about. */
+let jamSeen: number | null = null;
 let remindedOf: string | undefined;
 let savedDistance = 0;
 let route: { data: RouteData; measured: Route } | undefined;
@@ -97,6 +101,14 @@ export function dismissAlert(id: string) {
   saveMemory();
 }
 
+export function readChat() {
+  const state = session.getState();
+  const newest = state.phase === 'none' ? undefined : state.chat.at(-1);
+  if (!newest || newest.at <= info.chatRead) return;
+  setInfo({ chatRead: newest.at });
+  saveMemory();
+}
+
 export function announce(alert: LiveAlert) {
   const visible = AppState.currentState === 'active';
   // A routine alert is out of date by the time the phone is unlocked.
@@ -116,7 +128,7 @@ export function announce(alert: LiveAlert) {
 
 type Memory = { code: string; track: AlertMemory; seenStatuses: SeenStatuses; urgent: LiveAlert[] }
   // Missing in what earlier versions of the app saved.
-  & Partial<Pick<LiveInfo, 'recent' | 'regroup'>> & { detour?: DetourMemory };
+  & Partial<Pick<LiveInfo, 'recent' | 'regroup' | 'chatRead'>> & { detour?: DetourMemory; jamSeen?: number | null };
 
 // Android can restart this code every few seconds behind a locked screen. Without this, each restart
 // would repeat every alert.
@@ -130,8 +142,10 @@ function saveMemory() {
     seenStatuses,
     urgent: info.alerts.filter(({ urgent }) => urgent),
     recent: info.recent,
+    chatRead: info.chatRead,
     regroup: info.regroup,
     detour: detours.memory(),
+    jamSeen,
   };
   Storage.setItem(memoryKey, JSON.stringify(memory)).catch(() => {});
 }
@@ -146,8 +160,9 @@ export function restoreRide() {
     if (memory) {
       rideAlerts = createRideAlerts(memory.track);
       seenStatuses = memory.seenStatuses;
+      jamSeen = memory.jamSeen ?? null;
       detours = createDetours(detourDeps, memory.detour);
-      setInfo({ alerts: memory.urgent, recent: memory.recent ?? [], regroup: memory.regroup ?? null });
+      setInfo({ alerts: memory.urgent, recent: memory.recent ?? [], regroup: memory.regroup ?? null, chatRead: memory.chatRead ?? 0 });
     }
     await session.restore();
     const state = session.getState();
@@ -161,10 +176,11 @@ function forgetRide() {
   rideAlerts = createRideAlerts();
   detours = createDetours(detourDeps);
   seenStatuses = {};
+  jamSeen = null;
   knownPlan = undefined;
   route = undefined;
   checkedRiders = undefined;
-  setInfo({ you: null, alerts: [], recent: [], regroup: null, detour: null });
+  setInfo({ you: null, alerts: [], recent: [], regroup: null, chatRead: 0, detour: null });
   Storage.removeItem(memoryKey).catch(() => {});
 }
 
@@ -190,7 +206,7 @@ session.subscribe(() => {
   const state = session.getState();
   keepReminder();
   if (state.phase === 'none' || !state.ride) return;
-  const { plan, riders, regroup } = state.ride;
+  const { plan, riders, regroup, jam } = state.ride;
   routeOf(plan.route);
   const captain = riders.find((rider) => rider.captain);
   if (plan !== knownPlan) {
@@ -210,6 +226,12 @@ session.subscribe(() => {
   if (regroup && regroup.since !== info.regroup?.since) {
     const alert = regroupAlert(state.ride, info.regroup?.since ?? null, state.riderId);
     setInfo({ regroup: { since: regroup.since, approached: false, done: false } });
+    if (alert) announce(alert);
+    else saveMemory();
+  }
+  if (jam && jam.since !== jamSeen) {
+    const alert = jamAlert(state.ride, jamSeen, state.riderId);
+    jamSeen = jam.since;
     if (alert) announce(alert);
     else saveMemory();
   }

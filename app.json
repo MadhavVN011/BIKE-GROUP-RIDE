@@ -3,8 +3,8 @@
     "name": "Bike Ride Group",
     "slug": "bike-group-ride",
     "owner": "mnairskandhams",
-    "version": "0.1.0",
-    "orientation": "portrait",
+    "version": "0.2.0",
+    "orientation": "default",
     "platforms": [
       "android",
       "ios"
@@ -60,6 +60,7 @@
       "policy": "fingerprint"
     },
     "android": {
+      "versionCode": 2,
       "package": "com.bikeridegroup.app",
       "permissions": [
         "android.permission.SCHEDULE_EXACT_ALARM",

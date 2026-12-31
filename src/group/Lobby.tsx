@@ -5,7 +5,7 @@ import {
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayout } from '../layout';
 import type { LiveAlert, RecentUpdate } from '../live/liveView';
 import type { RideSnapshot } from '../live/protocol';
 import { meetingTime, planMessage } from '../plan/planText';
@@ -44,7 +44,7 @@ export function Lobby({
   const color = useColors();
   // There is no push service, so a sleeping phone would miss the start.
   useKeepAwake();
-  const { top } = useSafeAreaInsets();
+  const { wide, mapLeft, insets: { top, left, right } } = useLayout();
   const [inviting, setInviting] = useState(justCreated);
   const [sheetHeight, setSheetHeight] = useState(300);
   const { plan } = ride;
@@ -87,9 +87,9 @@ export function Lobby({
         route={route}
         camera="route"
         stops={plan.stops.map(mapStop)}
-        padding={{ top: top + 60, right: 0, bottom: sheetHeight, left: 0 }}
+        padding={wide ? { top: top + 60, right, bottom: 0, left: mapLeft } : { top: top + 60, right: 0, bottom: sheetHeight, left: 0 }}
       />
-      <View style={[styles.titleBar, { paddingTop: top + 6 }]}>
+      <View style={[styles.titleBar, { paddingTop: top + 6, paddingLeft: left + 6, paddingRight: right + 6 }]}>
         <RoundButton icon="arrow-back" label="Back" style={styles.plain}
           onPress={inviting ? () => setInviting(false) : onBack} />
         <Text accessibilityRole="header" numberOfLines={1} style={[text.title, styles.fill]}>{plan.name || 'Ride Together'}</Text>

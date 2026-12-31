@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import { CameraView } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { parseInvite, type RidePreview } from '../live/protocol';
@@ -69,12 +69,12 @@ export function JoinRide({ invite, busy, problem, preview, onJoin, onBack }: {
 
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.screen}>
-      <View style={[styles.fill, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 12 }]}>
+      <View style={[styles.fill, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 12, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={styles.head}>
         <RoundButton icon="arrow-back" label="Back" style={styles.plain} onPress={onBack} />
         <Text accessibilityRole="header" style={text.title}>Join a ride</Text>
       </View>
-      <View style={styles.body}>
+      <ScrollView style={styles.fill} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Field
           label="Ride code or link"
           value={entry}
@@ -116,7 +116,7 @@ export function JoinRide({ invite, busy, problem, preview, onJoin, onBack }: {
         )}
         <Problem>{problem ?? trouble}</Problem>
         {code && !ride && !looking && <Pill icon="refresh" label="Try again" onPress={() => setAttempt(attempt + 1)} />}
-      </View>
+      </ScrollView>
       <View style={styles.footer}>
         <Pill
           primary
@@ -136,7 +136,7 @@ const useStyles = themed((color) => ({
   fill: { flex: 1 },
   plain: { borderWidth: 0, backgroundColor: 'transparent' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6 },
-  body: { flex: 1, padding: 18, gap: 10 },
+  body: { padding: 18, gap: 10 },
   code: { fontSize: 22, letterSpacing: 2 },
   waiting: { marginVertical: 12 },
   ride: { padding: 18, gap: 6, borderRadius: 16, backgroundColor: color.field },

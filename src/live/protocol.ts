@@ -9,7 +9,9 @@ export const limits = {
   partners: 50,
   name: 40,
   phone: 20,
-  message: 140,
+  message: 300,
+  /** Messages kept for the chat of a ride. */
+  chat: 100,
   stops: 20,
   routePoints: 4000,
   /** Bytes of JSON for a plan. */
@@ -73,6 +75,9 @@ export type Regroup = {
   since: number;
 };
 
+/** Music the group can listen to together. Spotify plays it on each phone; the ride only passes on the invitation. */
+export type Jam = { url: string; /** Who shared it. */ riderId: string; since: number };
+
 export type RidePhase = 'lobby' | 'live' | 'ended';
 
 export type RideSnapshot = {
@@ -84,6 +89,8 @@ export type RideSnapshot = {
   endedAt: number | null;
   /** Null once the captain says everyone is there. */
   regroup: Regroup | null;
+  /** Missing in a ride from before the server knew about it. */
+  jam?: Jam | null;
   riders: LiveRider[];
 };
 
@@ -98,6 +105,9 @@ export type RideEvent = {
   | { kind: 'status'; status: StatusKind }
   | { kind: 'message'; text: string }
 );
+
+/** Kept until the ride ends, for riders who join later or had no signal. */
+export type ChatMessage = { id: string; at: number; riderId: string; riderName: string; text: string };
 
 /** What someone with an invite can see before joining. No rider names besides the captain, and no positions. */
 export type RidePreview = {
@@ -148,6 +158,8 @@ export type ClientMessage =
   | { type: 'status'; status: StatusKind | null }
   | { type: 'message'; text: string }
   | { type: 'voice'; mime: string; seconds: number; data: string }
+  /** Null stops sharing it: only for who shared it, and the captain. */
+  | { type: 'jam'; url: string | null }
   | { type: 'leave' }
   // Captain only:
   | { type: 'start' }
@@ -165,9 +177,12 @@ export type ServerMessage = { /** Server time, so phones with a wrong clock stil
   | { type: 'position'; riderId: string; position: RiderPosition | null }
   | { type: 'rider'; rider: LiveRider }
   | { type: 'regroup'; regroup: Regroup | null }
+  | { type: 'jam'; jam: Jam | null }
   /** Only to the captain who changed the plan: it is stored. */
   | { type: 'planned' }
   | { type: 'event'; event: RideEvent }
+  /** All of them on connecting, and to who sent one, that one. The others hear about it as an event. */
+  | { type: 'chat'; messages: ChatMessage[] }
   | { type: 'voice'; id: string; riderId: string; riderName: string; mime: string; seconds: number; data: string }
   | { type: 'error'; error: ErrorCode }
 );
@@ -185,6 +200,12 @@ export const codeLength = 6;
 const codePattern = new RegExp(`^[${codeAlphabet}]{${codeLength}}$`);
 
 export const appScheme = 'bikeridegroup';
+
+/** Finds an invitation to a Spotify Jam in what someone pasted. Every phone in the ride can open it, so nothing else gets through. */
+export function parseJam(text: string): string | null {
+  const [url] = /https:\/\/(?:spotify\.link|open\.spotify\.com)\/[\w\-/?=&%.]{1,300}/.exec(text) ?? [];
+  return url ?? null;
+}
 
 /** Accepts a code typed by hand, an invite link, or a shared message that contains one. */
 export function parseInvite(text: string): string | null {

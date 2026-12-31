@@ -4,6 +4,7 @@ import MapView, { Circle, Marker } from 'react-native-maps';
 import type { Coordinate } from './group/groupRide';
 import { Pill } from './group/ui';
 import { boundsOf, regionOf } from './map/camera';
+import { MapGlass } from './map/MapGlass';
 import { MapLine } from './map/MapLine';
 import { NightCover } from './map/NightCover';
 import { PlaceMarker } from './map/PlaceMarker';
@@ -11,6 +12,7 @@ import { DestinationPin } from './map/DestinationPin';
 import { mapStyle } from './map/style';
 import { useRedraw } from './map/useRedraw';
 import { formatElapsed, maximumAccuracyMeters, routeSegments, type RideStop, type TrackPoint } from './ride';
+import { useLayout } from './layout';
 import { themed, useColors, useIsDark } from './theme';
 import type { RoughPlace } from './useRoughPlace';
 
@@ -30,7 +32,7 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
   /** Where the phone roughly is, shown until there is a recorded point. */
   here?: RoughPlace | null;
   /** What covers the map. With this it fills the screen instead of being a picture on a page. */
-  padding?: { top: number; bottom: number };
+  padding?: { top: number; bottom: number; left?: number };
 }) {
   const styles = useStyles();
   const color = useColors();
@@ -38,6 +40,7 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const { wide } = useLayout();
   const [following, setFollowing] = useState(true);
   const first = points[0];
   const last: TrackPoint | undefined = points[points.length - 1];
@@ -60,11 +63,11 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
       closedIn.current = true;
     }, settleMs);
     return () => clearTimeout(move);
-  }, [following, latest?.latitude, latest?.longitude, padding?.bottom, padding?.top, ready, recording]);
-  const mapPadding = useMemo(() => ({ top: padding?.top ?? 0, right: 0, bottom: padding?.bottom ?? 0, left: 0 }), [padding?.bottom, padding?.top]);
+  }, [following, latest?.latitude, latest?.longitude, padding?.bottom, padding?.left, padding?.top, ready, recording]);
+  const mapPadding = useMemo(() => ({ top: padding?.top ?? 0, right: 0, bottom: padding?.bottom ?? 0, left: padding?.left ?? 0 }), [padding?.bottom, padding?.left, padding?.top]);
 
   return (
-    <View accessibilityLabel={points.length > 0 ? 'Recorded ride route' : 'Map around you'} style={padding ? StyleSheet.absoluteFill : styles.frame}>
+    <View accessibilityLabel={points.length > 0 ? 'Recorded ride route' : 'Map around you'} style={padding ? StyleSheet.absoluteFill : [styles.frame, wide && styles.wideFrame]}>
       <MapView
         ref={map}
         {...firstView}
@@ -100,10 +103,11 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
           <DestinationPin coordinate={last} label="Finish" />
         )}
       </MapView>
+      <MapGlass />
       {dark && <NightCover loaded={loaded} />}
       {recording && !following && latest && (
         // Above Google's logo, which has to stay visible.
-        <View style={[styles.recenter, { bottom: (padding?.bottom ?? 0) + 36 }]}>
+        <View style={[styles.recenter, { bottom: (padding?.bottom ?? 0) + 36, left: (padding?.left ?? 0) + 14 }]}>
           <Pill icon="navigation" label="Re-center" onPress={() => setFollowing(true)} />
         </View>
       )}
@@ -146,8 +150,9 @@ const useStyles = themed((color) => ({
     borderColor: color.white,
     backgroundColor: color.blue,
   },
+  /** Low enough to scroll past on a phone held sideways. */
+  wideFrame: { aspectRatio: undefined, height: 230 },
   recenter: {
     position: 'absolute',
-    left: 14,
   },
 }));

@@ -1,10 +1,11 @@
 // What the live ride screen needs, whether the riders are real or simulated.
 import type { IconName } from '../group/ui.tsx';
 import type { RiderState, Route, StatusKind } from '../group/groupRide.ts';
+import type { ChatMessage } from './protocol.ts';
 import type { RegroupView } from './regroup.ts';
 
 export type AlertKind =
-  | StatusKind | 'joined' | 'left' | 'message' | 'voice' | 'regroup' | 'plan'
+  | StatusKind | 'joined' | 'left' | 'message' | 'voice' | 'regroup' | 'jam' | 'plan'
   | 'off-route' | 'back-on-route' | 'behind' | 'stopped' | 'no-signal' | 'stop' | 'ended';
 
 export type LiveAlert = {
@@ -41,11 +42,20 @@ export type LiveView = {
   shareStatus: (kind: StatusKind) => void;
   clearStatus: () => void;
   sendMessage: (text: string) => void;
+  /** Oldest first, with your own. */
+  chat: ChatMessage[];
+  /** Messages from others you have not seen. */
+  unread: number;
+  readChat: () => void;
   regroup: (stopId: string | null) => void;
   /** The captain says everyone is there. */
   regrouped: () => void;
   /** The current request to regroup. */
   regrouping: RegroupView | null;
+  /** The Spotify Jam someone shared with the group. */
+  jam: { url: string; host: string; /** You may stop sharing it. */ yours: boolean } | null;
+  /** Null stops sharing it. */
+  shareJam: (url: string | null) => void;
   /** Newest first. */
   recent: RecentUpdate[];
   sharing: boolean;
@@ -58,6 +68,7 @@ export const alertIcons: Record<Exclude<AlertKind, StatusKind>, IconName> = {
   message: 'chat',
   voice: 'mic',
   regroup: 'groups',
+  jam: 'queue-music',
   plan: 'edit-calendar',
   'off-route': 'wrong-location',
   'back-on-route': 'check',

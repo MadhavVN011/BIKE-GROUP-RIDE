@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, TextInput, View } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLayout } from './layout';
 import { recorder as rideStore } from './backgroundLocation';
 import type { Upcoming } from './group/PlanRide';
 import { Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, useText } from './group/ui';
@@ -28,7 +29,7 @@ export function SoloRide({ recorder, upcoming, onBack }: {
   const color = useColors();
   const reviewing = recorder.review !== null;
   const recording = recorder.current !== null;
-  const { top, bottom } = useSafeAreaInsets();
+  const { wide, column, mapLeft, insets: { top, bottom } } = useLayout();
   const [sheetHeight, setSheetHeight] = useState(240);
   const [bannerHeight, setBannerHeight] = useState(84);
   const here = useRoughPlace(!reviewing && !recorder.current?.points.length, recorder.tracking);
@@ -68,20 +69,20 @@ export function SoloRide({ recorder, upcoming, onBack }: {
         points={current?.points}
         here={here}
         recording
-        padding={{ top: top + (current ? bannerHeight + 16 : 64), bottom: sheetHeight }}
+        padding={wide ? { top, bottom: 0, left: mapLeft } : { top: top + (current ? bannerHeight + 16 : 64), bottom: sheetHeight }}
       />
       {current ? (
-        <View style={[styles.top, { top: top + 8 }]}>
+        <View style={[styles.top, { top: top + 8 }, column]}>
           <RecordingBanner ride={current} recorder={recorder} onHeight={setBannerHeight} />
           {upcoming && (
             <View style={styles.card}><Row icon="event" title={upcoming.name} detail={upcoming.detail} onPress={upcoming.onOpen} /></View>
           )}
         </View>
       ) : (
-        <View style={[styles.top, { top: top + 8 }]}><RoundButton raised icon="arrow-back" label="Back" onPress={onBack} /></View>
+        <View pointerEvents="box-none" style={[styles.top, { top: top + 8 }, column]}><RoundButton raised icon="arrow-back" label="Back" onPress={onBack} /></View>
       )}
       {current ? (
-        <View style={[styles.bar, { paddingBottom: bottom + 12 }]} onLayout={({ nativeEvent }) => setSheetHeight(nativeEvent.layout.height)}>
+        <View style={[styles.bar, column, { paddingBottom: bottom + 12 }]} onLayout={({ nativeEvent }) => setSheetHeight(nativeEvent.layout.height)}>
           <Problem>{recorder.message}</Problem>
           <View style={styles.row}>
             <RecordingTimes ride={current} />

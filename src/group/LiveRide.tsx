@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, BackHandler, Pressable, Share, StyleSheet, Switch, Text, View, type LayoutChangeEvent,
+  Alert, BackHandler, KeyboardAvoidingView, Pressable, Share, StyleSheet, Switch, Text, View, type LayoutChangeEvent,
 } from 'react-native';
 import { useKeepAwake } from 'expo-keep-awake';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayout } from '../layout';
+import { stopKindOf, type FoundPlace } from '../plan/nearby';
+import type { Place } from '../plan/places';
+import type { PlanStop } from '../live/protocol';
 import { themed, useColors } from '../theme';
 import {
   formatAge, formatDuration, formatGap, gapPhrase, guidanceAt, hasLostSignal, inRoadOrder, nextTurn, positionAt,
@@ -11,13 +14,16 @@ import {
 } from './groupRide';
 import { Compass } from './Compass';
 import { GroupMap, type Camera, type Stop } from './GroupMap';
-import { findNearby, nearbyPlaces } from './nearby';
+import { Chat } from './Chat';
+import { nearbyPlaces, type NearbyChoice } from './nearby';
+import { NearbyList, whereIs } from './NearbyList';
+import { MusicBar, MusicPanel } from './Music';
 import { openUrl } from './openUrl';
 import { loadMapOptions, saveMapOptions } from '../map/options';
 import { Directions, Handle, RideMenu, RideSettings, useSwipe } from './RideMenu';
 import { turnIcons } from './turnIcons';
 import {
-  Avatar, Chip, Icon, Pill, RoundButton, Row, Sheet, StatusTile, statuses, type IconName, useText,
+  Avatar, Chip, Icon, Pill, Problem, RoundButton, Row, Sheet, StatusTile, statuses, type IconName, useText,
 } from './ui';
 import { alertIcons, type AlertKind, type LiveView } from '../live/liveView';
 
@@ -34,12 +40,14 @@ export type Talk = {
   cancel: () => void;
 };
 
-export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCutOff }: {
+export function LiveRide({ route, stops, ride, talk, onAddStop, onChange, onEnd, onEndAndCutOff }: {
   route: Route;
   stops: (Stop & { id: string })[];
   ride: LiveView;
   /** Push-to-talk. Missing in the demo. */
   talk?: Talk;
+  /** Changes the route for everyone. Only for the captain. */
+  onAddStop?: (place: Place, kind: PlanStop['kind'], distance: number) => Promise<void>;
   /** Opens the plan for the captain to change. */
   onChange?: () => void;
   /** Ends the ride for everyone when you are captain, and leaves it otherwise. */
@@ -51,17 +59,23 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
   const text = useText();
   const color = useColors();
   useKeepAwake();
-  const { top, bottom } = useSafeAreaInsets();
+  const { wide, column, columnLeft, columnWidth, mapLeft, insets: { top, bottom, right } } = useLayout();
   const [camera, setCamera] = useState<Camera>('follow');
   const [headingUp, setHeadingUp] = useState(false);
-  const [panel, setPanel] = useState<'menu' | 'update' | 'riders' | 'nearby' | 'directions' | 'settings' | null>(null);
+  const [panel, setPanel] = useState<'menu' | 'update' | 'chat' | 'riders' | 'nearby' | 'directions' | 'music' | 'settings' | null>(null);
   const [options, setOptions] = useState(loadMapOptions);
   const openMenu = useSwipe('up', () => setPanel('menu'));
+  const [looking, setLooking] = useState<NearbyChoice | null>(null);
+  const [place, setPlace] = useState<FoundPlace | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [stopProblem, setStopProblem] = useState<string | null>(null);
   const [barHeight, setBarHeight] = useState(96);
   const [bannerHeight, setBannerHeight] = useState(84);
   const [note, setNote] = useState<string | null>(null);
   const [talking, setTalking] = useState(false);
   const belowBanner = top + bannerHeight + 24;
+  /** For the buttons over the map, which has nothing above it when the phone is held sideways. */
+  const mapTop = wide ? top + 12 : belowBanner;
   const selectedId = typeof camera === 'object' ? camera.riderId : null;
   const selected = ride.riders.find(({ id, hidden }) => id === selectedId && !hidden);
   const selectedLost = selected !== undefined && hasLostSignal(selected, ride.now);
@@ -112,6 +126,28 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
     await Share.share({ message }).catch(() => setNote('Could not open sharing.'));
   }
 
+  function openNearby() {
+    setLooking(null);
+    setPlace(null);
+    setStopProblem(null);
+    setPanel('nearby');
+  }
+
+  async function addStop(found: FoundPlace) {
+    if (!onAddStop || !looking) return;
+    setAdding(true);
+    setStopProblem(null);
+    try {
+      await onAddStop(found, stopKindOf(looking.kind), ride.you.distance);
+      setPanel(null);
+      setNote(ride.demo ? `Added ${found.name}` : `Added ${found.name}. Everyone has the new route.`);
+    } catch (error) {
+      setStopProblem(error instanceof Error ? error.message : 'Try again.');
+    } finally {
+      setAdding(false);
+    }
+  }
+
   function closePanels() {
     setPanel(null);
     if (selectedId) setCamera('follow');
@@ -125,12 +161,19 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       if (ride.alert) ride.dismissAlert();
+      else if (panel === 'nearby' && place) setPlace(null);
+      else if (panel === 'nearby' && looking) setLooking(null);
       else if (panel || selectedId) closePanels();
       else confirmEnd();
       return true;
     });
     return () => listener.remove();
-  }, [panel, ride.alert?.id, selectedId]);
+  }, [panel, looking, place, ride.alert?.id, selectedId]);
+
+  const newestMessage = ride.chat.at(-1)?.id;
+  useEffect(() => {
+    if (panel === 'chat') ride.readChat();
+  }, [panel, newestMessage]);
 
   useEffect(() => {
     if (!note) return;
@@ -144,13 +187,17 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
   }
 
   function sendMessage(message: string) {
-    setPanel(null);
     if (!ride.demo && ride.connection !== 'online') {
       setNote('No connection. Your message was not sent.');
-      return;
+      return false;
     }
     ride.sendMessage(message);
-    setNote(ride.demo ? 'Demo only, not sent' : `Sent: ${message}`);
+    return true;
+  }
+
+  function sendQuick(message: string) {
+    setPanel(null);
+    if (sendMessage(message)) setNote(ride.demo ? 'Demo only, not sent' : `Sent: ${message}`);
   }
 
   function regroup(stopId: string | null, place: string) {
@@ -165,6 +212,16 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
     }
     ride.regroup(stopId);
     setNote(ride.demo ? 'Demo only, not sent' : `Asked everyone to regroup ${place}`);
+  }
+
+  function shareJam(url: string | null) {
+    setPanel(null);
+    if (!ride.demo && ride.connection !== 'online') {
+      setNote('No connection. The group was not told.');
+      return;
+    }
+    ride.shareJam(url);
+    setNote(ride.demo ? 'Demo only, not sent' : url ? 'Your group can join the Jam now' : 'The Jam is no longer shared');
   }
 
   function regrouped() {
@@ -182,7 +239,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
   const about = ride.riders.find(({ id }) => id === alert?.riderId);
   const { regrouping } = ride;
   // For these two it is the place that matters, not how far away the captain is.
-  const gap = alert?.kind === 'regroup' ? regrouping?.gap : alert?.kind !== 'plan' && about && !about.hidden && !about.offRoute && !ride.offRoute && gapPhrase(about.distance - ride.you.distance);
+  const gap = alert?.kind === 'regroup' ? regrouping?.gap : alert?.kind !== 'plan' && alert?.kind !== 'jam' && about && !about.hidden && !about.offRoute && !ride.offRoute && gapPhrase(about.distance - ride.you.distance);
   // The detail of a real status is how far away they were then, which the live gap replaces.
   const detail = gap && alert && (alert.kind in statuses || alert.kind === 'stopped') ? null : alert?.detail || null;
   const upcoming = stops.filter(({ distance }) => distance > ride.you.distance);
@@ -232,7 +289,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
         route={route}
         detour={detour?.route}
         camera={camera}
-        padding={{ top: belowBanner - 12, right: 0, bottom: selected ? 300 : barHeight, left: 0 }}
+        padding={wide ? { top, right, bottom: 0, left: mapLeft } : { top: belowBanner - 12, right: 0, bottom: selected ? 300 : barHeight, left: 0 }}
         stops={stops}
         riders={ride.riders}
         you={ride.located ? ride.you : undefined}
@@ -248,8 +305,8 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
 
       {alert && !urgent && alert.kind in statuses && <View pointerEvents="none" style={styles.scrim} />}
 
-      <View style={[styles.side, { top: belowBanner }]}>
-        <RoundButton raised size={46} icon="search" label="Find a place nearby" onPress={() => setPanel('nearby')} />
+      <View style={[styles.side, { top: mapTop, right: right + 14 }]}>
+        <RoundButton raised size={46} icon="search" label="Find a place nearby" onPress={openNearby} />
         <Compass
           rotation={headingUp && camera === 'follow' ? -(ride.you.position?.heading ?? positionAt(route, ride.you.distance).heading) : 0}
           label={headingUp ? 'Point the map north' : 'Turn the map with you'}
@@ -258,11 +315,25 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
             setCamera('follow');
           }}
         />
+        <View>
+          <RoundButton
+            raised
+            size={46}
+            icon="chat-bubble-outline"
+            label={ride.unread ? `Group chat, ${ride.unread} new` : 'Group chat'}
+            onPress={() => setPanel('chat')}
+          />
+          {ride.unread > 0 && (
+            <View pointerEvents="none" style={styles.unread}>
+              <Text allowFontScaling={false} style={styles.unreadCount}>{ride.unread > 9 ? '9+' : ride.unread}</Text>
+            </View>
+          )}
+        </View>
       </View>
 
       {!panel && !selected && (
         <>
-          <View style={[styles.lower, { bottom: barHeight + 28 }]}>
+          <View style={[styles.lower, wide ? { bottom: bottom + 16, left: mapLeft + 14, right: right + 14 } : { bottom: barHeight + 28 }]}>
             {camera !== 'follow' ? (
               <Pill icon="navigation" label="Re-center" onPress={() => setCamera('follow')} />
             ) : <View />}
@@ -278,7 +349,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
           </View>
           <View
             {...openMenu}
-            style={[styles.bar, { paddingBottom: bottom + 12 }]}
+            style={[styles.bar, column, { paddingBottom: bottom + 12 }]}
             onLayout={({ nativeEvent }) => setBarHeight(nativeEvent.layout.height)}
           >
             <Handle label="Open the menu" onPress={() => setPanel('menu')} />
@@ -295,6 +366,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
                 </Text>
               </View>
             )}
+            <MusicBar />
             {barRow}
           </View>
         </>
@@ -303,12 +375,12 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
       {panel && <Pressable accessibilityLabel="Close" style={styles.scrim} onPress={() => setPanel(null)} />}
 
       {!panel && !selected && (needsPlace ? (
-        <View style={[styles.sharePrompt, { top: belowBanner }]}>
+        <View style={[styles.sharePrompt, { top: belowBanner }, column]}>
           <Text accessibilityLiveRegion="polite" style={styles.stripText}>The group cannot see where you are</Text>
           <Pill primary icon="my-location" label="Share my location" onPress={() => ride.setSharing(true)} />
         </View>
       ) : (
-        <View pointerEvents="box-none" style={[styles.notes, { top: belowBanner }]}>
+        <View pointerEvents="box-none" style={[styles.notes, { top: belowBanner }, column]}>
           {strip && (
             <View pointerEvents="none" style={styles.strip}>
               <Text accessibilityLiveRegion="polite" style={styles.stripText}>{strip}</Text>
@@ -341,7 +413,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
         <View
           accessibilityLiveRegion="assertive"
           onLayout={measureBanner}
-          style={[styles.banner, styles.besideMic, styles.alert, urgent && styles.urgent, { top: top + 8 }]}
+          style={[styles.banner, styles.besideMic, styles.alert, urgent && styles.urgent, { top: top + 8 }, column]}
         >
           <Pressable
             accessibilityRole="button"
@@ -375,7 +447,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
           />
         </View>
       ) : (
-        <View onLayout={measureBanner} style={[styles.banner, styles.besideMic, { top: top + 8 }]}>
+        <View onLayout={measureBanner} style={[styles.banner, styles.besideMic, { top: top + 8 }, column]}>
           {turn && !arrived && guided && <Icon name={turn.meters < 1000 ? turnIcons[turn.kind] : 'straight'} size={40} tint={color.white} />}
           <View style={styles.fill}>
             <Text numberOfLines={2} style={styles.bannerTitle}>
@@ -401,7 +473,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
       )}
 
       {/* One button for both kinds of banner, so an alert that comes in does not cut off what is being said. */}
-      <View style={[styles.mic, { top: top + 8 + (bannerHeight - micSize) / 2 }]}>
+      <View style={[styles.mic, { top: top + 8 + (bannerHeight - micSize) / 2 }, wide && { left: columnLeft + columnWidth - micSize - 12, right: undefined }]}>
         {talk ? <TalkButton talk={talk} talking={talking} onTalking={setTalking} onProblem={setNote} /> : (
           <RoundButton
             size={micSize}
@@ -426,7 +498,9 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
           items={[
             { icon: 'add-alert', title: 'Share an update', onPress: () => setPanel('update') },
             { icon: 'share', title: 'Share ride progress', onPress: () => void shareProgress() },
-            { icon: 'search', title: 'Find a place nearby', onPress: () => setPanel('nearby') },
+            { icon: 'chat-bubble-outline', title: ride.unread ? `Group chat · ${ride.unread} new` : 'Group chat', onPress: () => setPanel('chat') },
+            { icon: 'add-location-alt', title: onAddStop ? 'Add a stop' : 'Find a place nearby', onPress: openNearby },
+            { icon: 'queue-music', title: ride.jam ? `Music · ${ride.jam.host === 'You' ? 'your' : `${ride.jam.host}’s`} Jam` : 'Music', onPress: () => setPanel('music') },
             { icon: 'list', title: 'Directions', onPress: () => setPanel('directions') },
             {
               icon: 'alt-route',
@@ -448,6 +522,17 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
         </Sheet>
       )}
 
+      {panel === 'music' && (
+        <KeyboardAvoidingView pointerEvents="box-none" behavior="padding" style={StyleSheet.absoluteFill}>
+          <View pointerEvents="box-none" style={styles.fill}>
+            <Sheet>
+              <PanelTitle title="Music" onClose={closePanels} />
+              <MusicPanel jam={ride.jam} onShareJam={shareJam} />
+            </Sheet>
+          </View>
+        </KeyboardAvoidingView>
+      )}
+
       {panel === 'settings' && (
         <Sheet>
           <PanelTitle title="Settings" onClose={closePanels} />
@@ -455,21 +540,60 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
         </Sheet>
       )}
 
+      {panel === 'chat' && (
+        <KeyboardAvoidingView pointerEvents="box-none" behavior="padding" style={StyleSheet.absoluteFill}>
+          <View pointerEvents="box-none" style={styles.fill}>
+            <Chat
+              messages={ride.chat}
+              you={ride.you.id}
+              tints={tints}
+              quick={quickMessages}
+              note={ride.demo ? 'Demo: nothing is sent' : ride.connection === 'online' ? null : 'No connection. Messages cannot be sent now.'}
+              onSend={sendMessage}
+              onClose={closePanels}
+            />
+          </View>
+        </KeyboardAvoidingView>
+      )}
+
       {panel === 'nearby' && (
-        <Sheet>
-          <PanelTitle title="Find nearby" onClose={closePanels} />
-          {nearbyPlaces.map((place) => (
-            <Row
-              key={place.query}
-              icon={place.icon}
-              title={place.title}
-              onPress={() => {
-                setPanel(null);
-                findNearby(place);
+        <Sheet
+          footer={place && (
+            <>
+              {onAddStop
+                ? <Pill primary grow icon="add-location-alt" label={adding ? 'Finding the way…' : 'Add as a stop'} disabled={adding} onPress={() => void addStop(place)} />
+                : <Pill primary grow icon="chat" label="Ask the group to stop here" onPress={() => sendQuick(`Can we stop at ${place.name}? ${whereIs(place)}`.slice(0, 300))} />}
+              <Pill icon="directions" label="Google Maps" onPress={() => directionsTo(place)} />
+            </>
+          )}
+        >
+          <PanelTitle
+            title={place?.name ?? looking?.title ?? (onAddStop ? 'Add a stop' : 'Find nearby')}
+            onBack={place ? () => setPlace(null) : looking ? () => setLooking(null) : undefined}
+            onClose={closePanels}
+          />
+          {place ? (
+            <>
+              <Text style={text.strong}>{whereIs(place)}</Text>
+              {place.detail !== '' && <Text style={text.body}>{place.detail}</Text>}
+              <Text style={[text.body, styles.label]}>
+                {onAddStop ? 'The route changes to go there, then carries on as before. Everyone in the ride is told.'
+                  : 'Only the captain can change the route. Your question goes to the group chat.'}
+              </Text>
+              <Problem>{stopProblem}</Problem>
+            </>
+          ) : looking ? (
+            <NearbyList
+              choice={looking}
+              around={ride.offRoute && ride.you.position ? { near: ride.you.position } : { route, distance: ride.you.distance, riding: true }}
+              onChoose={(found) => {
+                setStopProblem(null);
+                setPlace(found);
               }}
             />
+          ) : nearbyPlaces.map((choice) => (
+            <Row key={choice.kind} icon={choice.icon} title={choice.title} onPress={() => setLooking(choice)} />
           ))}
-          <Text style={[text.body, styles.label]}>Opens Google Maps. Your ride carries on here.</Text>
         </Sheet>
       )}
 
@@ -486,7 +610,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd, onEndAndCu
           <Text style={[text.body, styles.label]}>Quick message</Text>
           <View style={styles.chips}>
             {quickMessages.map((message) => (
-              <Chip key={message} label={message} chosen={false} onPress={() => sendMessage(message)} />
+              <Chip key={message} label={message} chosen={false} onPress={() => sendQuick(message)} />
             ))}
           </View>
           {ride.captain && (
@@ -678,11 +802,12 @@ function TalkButton({ talk, talking, onTalking, onProblem }: {
   );
 }
 
-function PanelTitle({ title, avatar, onClose }: { title: string; avatar?: React.ReactNode; onClose: () => void }) {
+function PanelTitle({ title, avatar, onBack, onClose }: { title: string; avatar?: React.ReactNode; onBack?: () => void; onClose: () => void }) {
   const styles = useStyles();
   const text = useText();
   return (
     <View style={styles.panelTitle}>
+      {onBack && <RoundButton icon="arrow-back" label="Back" style={styles.plain} onPress={onBack} />}
       {avatar}
       <Text accessibilityRole="header" numberOfLines={1} style={[text.title, styles.fill]}>{title}</Text>
       <RoundButton icon="close" label="Close" onPress={onClose} />
@@ -776,7 +901,20 @@ const useStyles = themed((color) => ({
   talking: { backgroundColor: color.red },
   label: { marginTop: 16, marginBottom: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  side: { position: 'absolute', right: 14, gap: 12 },
+  side: { position: 'absolute', gap: 12 },
+  unread: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: color.red,
+  },
+  unreadCount: { color: color.white, fontSize: 12, fontWeight: '700' },
   lower: {
     position: 'absolute',
     left: 14,

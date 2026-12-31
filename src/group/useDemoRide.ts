@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { addAlert, statusTitle } from '../live/alerts';
 import { sounds } from '../live/audio';
 import type { AlertKind, LiveAlert, LiveView } from '../live/liveView';
+import type { ChatMessage } from '../live/protocol';
 import { say } from '../live/notify';
 import { createTurnPrompts } from '../live/track';
 import { demoRiderAt, demoRiders, startDistance, yourSpeed } from './demoRiders';
@@ -17,10 +18,21 @@ type RideState = { now: number; yours: number; status: Status | null };
 const beginning: RideState = { now: 0, yours: startDistance, status: null };
 const nothing = () => {};
 
+const said = (id: string, minutesAgo: number, riderId: string, riderName: string, text: string): ChatMessage => (
+  { id, at: Date.now() - minutesAgo * 60_000, riderId, riderName, text }
+);
+const demoChat = () => [
+  said('1', 9, 'asha', 'Asha', 'All set. Tank is full.'),
+  said('2', 8, 'joel', 'Joel', 'I need petrol soon'),
+  said('3', 8, 'joel', 'Joel', 'Go ahead, I’ll catch up'),
+];
+
 /** Simulated riders on the chosen route. Nothing leaves the phone. */
 export function useDemoRide(route: Route): LiveView {
   const [state, setState] = useState(beginning);
   const [alerts, setAlerts] = useState<LiveAlert[]>([]);
+  const [chat, setChat] = useState(demoChat);
+  const [chatRead, setChatRead] = useState(false);
   const prompts = useRef(createTurnPrompts());
   const previous = useRef<RiderState[]>([]);
   const dismiss = (id: string) => setAlerts((shown) => shown.filter((other) => other.id !== id));
@@ -99,10 +111,15 @@ export function useDemoRide(route: Route): LiveView {
     statusSent: true,
     shareStatus: (kind) => setState((ride) => ({ ...ride, status: { kind, since: ride.now } })),
     clearStatus: () => setState((ride) => ({ ...ride, status: null })),
-    sendMessage: nothing,
+    sendMessage: (text) => setChat((shown) => [...shown, said(`${shown.length + 1}`, 0, 'you', 'You', text)]),
+    chat,
+    unread: chatRead ? 0 : demoChat().length,
+    readChat: () => setChatRead(true),
     regroup: nothing,
     regrouped: nothing,
     regrouping: null,
+    jam: null,
+    shareJam: nothing,
     recent: [],
     setSharing: nothing,
   };

@@ -24,6 +24,7 @@ import type { LiveAlert, RecentUpdate } from './src/live/liveView';
 import { cancelTalking, startTalking, stopTalking } from './src/live/voice';
 import { draftOf, emptyDraft, routeChoices, type Draft } from './src/plan/draft';
 import { meetingTime } from './src/plan/planText';
+import { addStopToRide } from './src/plan/addStop';
 import { loadProfile, type Profile } from './src/profile';
 import { SoloRide } from './src/SoloRide';
 import { themed, useColors } from './src/theme';
@@ -274,6 +275,8 @@ function Home() {
         alert={alerts[0] ?? null}
         changed={recent.find(({ kind }) => kind === 'plan') ?? null}
         onChange={() => void openChanges()}
+        // Changes begun before would take the new stop out again.
+        onStopAdded={() => setChanges(null)}
         onBack={() => {
           setCreating(false);
           setLobbyOpen(false);
@@ -314,7 +317,7 @@ function Home() {
   if (soloOpen || recorder.current || recorder.review) {
     return <SoloRide recorder={recorder} upcoming={upcoming} onBack={() => setSoloOpen(false)} />;
   }
-  if (demo) return <DemoRide plan={demo} onEnd={() => setDemo(null)} />;
+  if (demo) return <DemoRide plan={demo} onPlan={setDemo} onEnd={() => setDemo(null)} />;
   return (
     <PlanRide
       draft={draft}
@@ -336,7 +339,7 @@ function Home() {
 }
 
 /** A real group ride: the lobby until the captain starts it, then the live map. */
-function Riding({ state, ride, recorder, justCreated, alert, changed, onChange, onBack }: {
+function Riding({ state, ride, recorder, justCreated, alert, changed, onChange, onStopAdded, onBack }: {
   state: ActiveSession;
   ride: RideSnapshot;
   recorder: Recorder;
@@ -344,6 +347,7 @@ function Riding({ state, ride, recorder, justCreated, alert, changed, onChange, 
   alert: LiveAlert | null;
   changed: RecentUpdate | null;
   onChange: () => void;
+  onStopAdded: () => void;
   onBack: () => void;
 }) {
   // The server sends the plan again with every change, so only measure a route that is really different.
@@ -373,6 +377,7 @@ function Riding({ state, ride, recorder, justCreated, alert, changed, onChange, 
         ride={ride}
         problem={recorder.message}
         onChange={onChange}
+        onStopAdded={onStopAdded}
         onEnd={(captain) => attempt(captain ? session.end : session.leave)}
       />
     );
@@ -398,11 +403,12 @@ function Riding({ state, ride, recorder, justCreated, alert, changed, onChange, 
   );
 }
 
-function RealRide({ route, ride, problem, onChange, onEnd }: {
+function RealRide({ route, ride, problem, onChange, onStopAdded, onEnd }: {
   route: Route;
   ride: RideSnapshot;
   problem: string | null;
   onChange: () => void;
+  onStopAdded: () => void;
   onEnd: (captain: boolean) => void;
 }) {
   const view = useLiveView(route);
@@ -425,6 +431,19 @@ function RealRide({ route, ride, problem, onChange, onEnd }: {
       stops={ride.plan.stops.map((stop) => ({ id: stop.id, ...mapStop(stop) }))}
       ride={view}
       talk={talk}
+      onAddStop={view.captain ? async (place, kind, distance) => {
+        const before = session.getState();
+        if (before.phase === 'none' || !before.ride) return;
+        const { plan } = before.ride;
+        const next = await addStopToRide(plan, place, kind, distance);
+        const after = session.getState();
+        // The way was made for the route as it was.
+        if (after.phase === 'none' || JSON.stringify(after.ride?.plan) !== JSON.stringify(plan)) {
+          throw new Error('The ride changed in the meantime. Try again.');
+        }
+        await session.updatePlan(next);
+        onStopAdded();
+      } : undefined}
       onChange={onChange}
       onEnd={() => onEnd(view.captain)}
       onEndAndCutOff={accessNow()?.role === 'captain' ? () => void endAndCutOff() : undefined}
@@ -432,10 +451,10 @@ function RealRide({ route, ride, problem, onChange, onEnd }: {
   );
 }
 
-function DemoRide({ plan, onEnd }: { plan: RidePlan; onEnd: () => void }) {
+function DemoRide({ plan, onPlan, onEnd }: { plan: RidePlan; onPlan: (plan: RidePlan) => void; onEnd: () => void }) {
   const route = useMemo(() => measureRoute(plan.route), [plan.route]);
   const view = useDemoRide(route);
-  return <LiveRide route={route} stops={plan.stops.map((stop) => ({ id: stop.id, ...mapStop(stop) }))} ride={view} onEnd={onEnd} />;
+  return <LiveRide route={route} stops={plan.stops.map((stop) => ({ id: stop.id, ...mapStop(stop) }))} ride={view} onAddStop={async (place, kind, distance) => onPlan(await addStopToRide(plan, place, kind, distance))} onEnd={onEnd} />;
 }
 
 function Waiting({ message, onLeave }: { message: string | null; onLeave?: () => void }) {

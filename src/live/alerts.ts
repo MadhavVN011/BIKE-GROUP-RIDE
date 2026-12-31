@@ -35,6 +35,15 @@ export function regroupAlert({ regroup, plan, riders }: RideSnapshot, seenSince:
   };
 }
 
+/** Reads the ride like regroupAlert does, for the same reason. */
+export function jamAlert({ jam, riders }: RideSnapshot, seenSince: number | null, yourId: string): LiveAlert | null {
+  const host = riders.find(({ id }) => id === jam?.riderId);
+  if (!jam || !host || host.id === yourId || jam.since === seenSince) return null;
+  return {
+    id: `jam-${jam.since}`, kind: 'jam', riderId: host.id, title: `${host.name} shared a Jam`, detail: 'Join it under Music', urgent: false,
+  };
+}
+
 /** Every message about the ride brings a new copy of its route, so compare what is in it. */
 export function sameRoute(a: RidePlan['route'], b: RidePlan['route']) {
   return a.id === b.id && a.meters === b.meters && a.coordinates.length === b.coordinates.length;

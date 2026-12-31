@@ -3,7 +3,7 @@ import {
   ActivityIndicator, Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import * as Location from 'expo-location';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayout } from '../layout';
 import { matchToRoute } from '../live/track';
 import { limits, type PlanStop, type RidePlan } from '../live/protocol';
 import { planToGpx } from '../plan/gpx';
@@ -17,8 +17,11 @@ import { themed, useColors } from '../theme';
 import { formatDuration, measureRoute, positionAt, type Coordinate, type RouteData } from './groupRide';
 import { GroupMap } from './GroupMap';
 import { MeetTime } from './MeetTime';
-import { findNearby, nearbyPlaces } from './nearby';
+import { stopKindOf } from '../plan/nearby';
+import { nearbyPlaces, type NearbyChoice } from './nearby';
+import { NearbyList } from './NearbyList';
 import { openUrl } from './openUrl';
+import { PullSheet } from './PullSheet';
 import sampleRoutes from './routes.json';
 import { Chip, Field, Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, stopKinds, useText } from './ui';
 
@@ -59,10 +62,11 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
   const text = useText();
   const color = useColors();
   const { changing } = mode;
-  const { top } = useSafeAreaInsets();
+  const { wide, column, mapLeft, insets: { top, bottom, right } } = useLayout();
   const { step, start, destination, vias, avoidHighways, avoidTolls, route, savedId } = draft;
   const [searching, setSearching] = useState<Searching | null>(null);
   const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<NearbyChoice | null>(null);
   const here = useHere();
   const [routing, setRouting] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -72,6 +76,8 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
   const [saved, setSaved] = useState<SavedPlan[]>([]);
   const [sheetHeight, setSheetHeight] = useState(300);
   const [recenter, setRecenter] = useState(0);
+  /** The list on the first screen. It starts closed, so the map shows. */
+  const [listOpen, setListOpen] = useState(false);
   const measured = useMemo(() => route && measureRoute(route), [route]);
   // A fuel or food stop is wanted along the way, not near where the ride is being planned.
   const middle = useMemo(() => measured && positionAt(measured, measured.meters / 2), [measured]);
@@ -80,6 +86,9 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
   const latestStart = useRef(0);
   const latestPress = useRef(0);
   const typing = query.trim().length > 0;
+  /** The kind of place to list: chosen at the top, or because a stop of that kind is wanted. */
+  const looking = typing ? null : picked ?? nearbyPlaces.find(({ kind }) => kind === searching) ?? null;
+  const busyFinding = typing || searching !== null || looking !== null;
   const plan: RidePlan | null = route && {
     name: draft.name, meetAt: draft.meetAt, meetPlace: draft.meetPlace ?? route.start.slice(0, limits.name), route, stops: draft.stops,
   };
@@ -130,7 +139,8 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
   }, [wanted, attempt]);
 
   useEffect(() => {
-    if (searching) searchInput.current?.focus();
+    // The list of places comes first where there is one, and the keyboard would hide it.
+    if (searching && searching !== 'fuel' && searching !== 'food') searchInput.current?.focus();
   }, [searching]);
 
   /** Forgets the plan, or for a ride that exists, goes back to its route. */
@@ -138,6 +148,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
     latestStart.current += 1;
     onDraft(({ name, meetAt, meetPlace }) => changing ? { ...changing.before, name, meetAt, meetPlace } : emptyDraft);
     setSearching(null);
+    setPicked(null);
     setQuery('');
     setLocating(false);
     setTrouble(null);
@@ -146,7 +157,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
   }
 
   function goBack() {
-    if (searching) stopSearching();
+    if (searching || picked) stopSearching();
     else if (changing) {
       if (step === 'create') confirmCancel(changing);
       else if (plan) change({ step: 'create' });
@@ -168,9 +179,11 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
   }
 
   useEffect(() => {
-    if (step === 'explore' && !typing) return;
+    const exploring = step === 'explore' && !busyFinding;
+    if (exploring && !listOpen) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      goBack();
+      if (exploring) setListOpen(false);
+      else goBack();
       return true;
     });
     return () => listener.remove();
@@ -178,6 +191,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
 
   function stopSearching() {
     Keyboard.dismiss();
+    setPicked(null);
     setSearching(null);
     setQuery('');
   }
@@ -339,9 +353,9 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
     }))
     : draft.stops;
 
-  const results = (typing || searching) && (
+  const results = busyFinding && (
     <Sheet style={styles.results} onHeight={setSheetHeight}>
-      <Text accessibilityRole="header" style={text.title}>{searching ? searchTitles[searching] : 'Places'}</Text>
+      <Text accessibilityRole="header" style={text.title}>{searching ? searchTitles[searching] : looking?.title ?? 'Places'}</Text>
       {searching === 'start' && (
         <Row
           icon="my-location"
@@ -353,11 +367,18 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
           }}
         />
       )}
+      {looking && (
+        <NearbyList
+          choice={looking}
+          around={measured ? { route: measured, distance: 0, riding: false } : here.place && { near: here.place }}
+          onChoose={(place) => void choose(place, measured || destination ? stopKindOf(looking.kind) : 'destination')}
+        />
+      )}
       {search.places.map((place) => (
         <Row key={place.id} icon="place" title={place.name} detail={place.detail} onPress={() => void choose(place)} />
       ))}
       {search.searching && <ActivityIndicator color={color.link} style={styles.waiting} accessibilityLabel="Searching" />}
-      {searching && !typing && <Text style={[text.body, styles.waiting]}>Type a name, or hold a point on the map.</Text>}
+      {searching && !typing && !looking && <Text style={[text.body, styles.waiting]}>Type a name, or hold a point on the map.</Text>}
       {!search.searching && search.message && <Text style={[text.body, styles.waiting]}>{search.message}</Text>}
       <Problem>{trouble}</Problem>
     </Sheet>
@@ -371,7 +392,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
           route={measured}
           camera="route"
           stops={mapStops}
-          padding={{ top: top + 120, right: 0, bottom: sheetHeight, left: 0 }}
+          padding={wide ? { top: top + 60, right, bottom: 0, left: mapLeft } : { top: top + 120, right: 0, bottom: sheetHeight, left: 0 }}
           here={here.place}
           initialCenter={here.place ?? undefined}
           recenter={recenter}
@@ -379,8 +400,8 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
           onLongPress={(coordinate) => void longPress(coordinate)}
         />
 
-        {!measured && !typing && !searching && (
-          <View style={[styles.locate, { bottom: sheetHeight + 16 }]}>
+        {!measured && !busyFinding && (
+          <View style={[styles.locate, { bottom: (wide ? bottom : sheetHeight) + 16, right: right + 14 }]}>
             <RoundButton
               raised
               size={54}
@@ -395,8 +416,8 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
           </View>
         )}
         {step !== 'create' && (
-          <View style={[styles.search, { top: top + 10 }]}>
-            <View style={styles.searchBox}>
+          <View pointerEvents="box-none" style={[styles.search, { top: top + 10, right: right + 14 }, wide && [styles.searchBeside, { left: column!.left }]]}>
+            <View style={[styles.searchBox, wide && { width: column!.width }]}>
               <Field
                 ref={searchInput}
                 label={searching ? searchTitles[searching] : 'Where are you riding?'}
@@ -409,30 +430,36 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
                 returnKeyType="search"
                 style={styles.searchInput}
               />
-              {typing || searching || step !== 'explore' ? (
+              {busyFinding || step !== 'explore' ? (
                 <RoundButton
                   icon="close"
-                  label={typing || searching ? 'Stop searching' : changing ? 'Undo the route changes' : 'Close this plan'}
+                  label={busyFinding ? 'Stop searching' : changing ? 'Undo the route changes' : 'Close this plan'}
                   style={styles.plain}
-                  onPress={() => typing || searching ? stopSearching() : reset()}
+                  onPress={() => busyFinding ? stopSearching() : reset()}
                 />
               ) : (
                 <RoundButton icon="account-circle" label="About you" style={styles.plain} onPress={() => mode.changing || mode.onProfile()} />
               )}
             </View>
-            {!typing && !searching && (
+            {!busyFinding && (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                style={styles.nearby}
+                style={wide ? styles.nearbyBeside : styles.nearby}
                 contentContainerStyle={styles.nearbyChips}
               >
                 {nearbyPlaces.map((place) => (
                   <Pressable
                     key={place.query}
                     accessibilityRole="button"
-                    accessibilityLabel={`${place.title} nearby, in Google Maps`}
-                    onPress={() => findNearby(place)}
+                    accessibilityLabel={`${place.title} ${measured ? 'along the route' : 'nearby'}`}
+                    onPress={() => {
+                      setTrouble(null);
+                      setPicked(place);
+                      if (!measured && !here.place) {
+                        void here.locate().then((found) => found || setTrouble('Your location is not available. Allow location in your phone settings.'));
+                      }
+                    }}
                     style={({ pressed }) => [styles.nearbyChip, pressed && styles.pressed]}
                   >
                     <Icon name={place.icon} size={18} />
@@ -447,8 +474,14 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
         {results || (
           <>
             {step === 'explore' && !mode.changing && (
-              <Sheet onHeight={setSheetHeight}>
-                <Text accessibilityRole="header" style={text.title}>Ride Together</Text>
+              <PullSheet
+                title="Ride Together"
+                detail={mode.upcoming ? `Next: ${mode.upcoming.name}` : 'Join a ride, open a route or ride solo'}
+                problem={trouble}
+                open={listOpen}
+                onOpen={setListOpen}
+                onHeight={setSheetHeight}
+              >
                 {mode.upcoming && (
                   <Row icon="event" title={mode.upcoming.name} detail={mode.upcoming.detail} onPress={mode.upcoming.onOpen} />
                 )}
@@ -482,8 +515,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
                 ))}
                 <Row icon="file-open" title="Open a GPX file" detail="A route from another app or a friend" onPress={openFile} />
                 <Row icon="two-wheeler" title="Solo ride" detail="Record your own route, and see past rides" onPress={mode.onSolo} />
-                <Problem>{trouble}</Problem>
-              </Sheet>
+              </PullSheet>
             )}
 
             {step === 'place' && (
@@ -768,6 +800,7 @@ const useStyles = themed((color) => ({
   centered: { textAlign: 'center' },
   plain: { borderWidth: 0, backgroundColor: 'transparent' },
   search: { position: 'absolute', left: 14, right: 14 },
+  searchBeside: { flexDirection: 'row', alignItems: 'center' },
   searchBox: {
     minHeight: 54,
     paddingRight: 4,
@@ -780,6 +813,7 @@ const useStyles = themed((color) => ({
   searchInput: { flex: 1, borderWidth: 0, backgroundColor: 'transparent', paddingLeft: 20, fontSize: 18 },
   // Scrolls under the edges of the screen, like in Google Maps.
   nearby: { marginHorizontal: -14, marginTop: 4 },
+  nearbyBeside: { flexGrow: 0, flexShrink: 1 },
   nearbyChips: { paddingHorizontal: 14, paddingVertical: 6, gap: 8 },
   nearbyChip: {
     height: 38,

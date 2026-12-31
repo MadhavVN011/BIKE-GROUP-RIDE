@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import type { EdgeInsets } from 'react-native-safe-area-context';
 import { boundsOf, regionOf, roadAheadPadding } from '../map/camera';
+import { MapGlass } from '../map/MapGlass';
 import { MapLine } from '../map/MapLine';
 import { NightCover } from '../map/NightCover';
 import { DestinationPin } from '../map/DestinationPin';
@@ -130,7 +131,8 @@ export function GroupMap({
     if (!ready || !initialCenter || route) return;
     const move = setTimeout(() => map.current?.animateCamera({ center: initialCenter, zoom: 12 }), settleMs);
     return () => clearTimeout(move);
-  }, [ready, recenter, startKnown, route === null]);
+    // The left edge only changes when the phone is turned, which leaves the map somewhere else.
+  }, [ready, recenter, startKnown, route === null, padding.left]);
 
   return (
     <View style={StyleSheet.absoluteFill} onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}>
@@ -184,6 +186,7 @@ export function GroupMap({
           </Spot>
         )}
       </MapView>
+      <MapGlass />
       {dark && <NightCover loaded={loaded} />}
     </View>
   );

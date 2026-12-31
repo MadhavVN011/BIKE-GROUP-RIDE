@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Text, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { account } from '../live/account';
 import { themed, useColors } from '../theme';
@@ -98,19 +98,20 @@ function Screen({ icon, title, detail, children }: { icon: IconName; title: stri
   const { top, bottom } = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView behavior="padding" style={[styles.screen, { paddingTop: top, paddingBottom: bottom }]}>
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.badge}><Icon name={icon} size={36} tint={color.link} /></View>
         <Text accessibilityRole="header" style={[text.title, styles.center]}>{title}</Text>
         <Text style={[text.body, styles.center]}>{detail}</Text>
         {children}
-      </View>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const useStyles = themed((color) => ({
   screen: { flex: 1, justifyContent: 'center', backgroundColor: color.background },
-  content: { padding: 28, gap: 14 },
+  // Scrolls on a phone held sideways, where it does not fit.
+  content: { flexGrow: 1, justifyContent: 'center', width: '100%', maxWidth: 520, alignSelf: 'center', padding: 28, gap: 14 },
   badge: { alignSelf: 'center', padding: 18, borderRadius: 40, backgroundColor: color.paleBlue },
   center: { textAlign: 'center' },
   code: { fontSize: 22, letterSpacing: 2, textAlign: 'center' },

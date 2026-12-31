@@ -24,6 +24,12 @@ With a ride server, the app opens only after signing in. The captain signs in wi
 
 Turning a partner off closes the app on their phone and disconnects them from any ride; the server refuses them too. The captain can do this for everyone when ending a ride. Their recorded rides stay on their phone, and they can be let back in at any time. A phone without signal keeps working for up to a week after it last reached the server.
 
+## Music
+
+Riders with Spotify Premium can connect their account under Music in a ride, to see the song and play, pause and skip. Anyone can share a Spotify Jam link with the group; hearing it on their own phone needs Premium too.
+
+This needs an app in the [Spotify dashboard](https://developer.spotify.com/dashboard), with `<ride server address>/spotify` as its redirect URI. Put its Client ID in `.env.local` as `EXPO_PUBLIC_SPOTIFY_CLIENT_ID=...`; the Client Secret is not used. Its owner needs Premium, and has to add the Spotify email of up to 5 other riders under User Management. Without a Client ID, only Jam links and opening Spotify work.
+
 ## Check changes
 
 With Node 22.13 or newer: `npm install`, then `npm test` and `npm run typecheck`.
@@ -33,5 +39,8 @@ With Node 22.13 or newer: `npm install`, then `npm test` and `npm run typecheck`
 - Recorded rides and saved plans stay on the phone.
 - Location goes to the ride server only during a live group ride, and only after the rider turns sharing on. The server keeps only each rider's latest position and, while a request to regroup is open, where the captain was when asking. Both are deleted when sharing stops or the ride ends.
 - When a rider leaves the route during a live group ride, the phone sends its position and direction to the route service below to get directions back.
+- A connected Spotify account is used only by the phone itself. Its login stays in the phone's secure storage, and the ride never sees what someone plays.
+- Looking for petrol, food and other places sends points along the route to the place search below, rounded to about a kilometer. Adding such a place to a ride sends it and the road around it to the route service.
+- The group chat stays on the ride server and in the riders' phones until the ride ends.
 - Place searches go to [Photon](https://photon.komoot.io), routes come from the [Valhalla server run by FOSSGIS](https://valhalla.openstreetmap.de). Both are free public services without an account, so please use them lightly. Their data is © OpenStreetMap contributors.
 - Maps come from Google, which sees which parts of the map a phone loads. They need a connection: Google does not allow saving its maps for offline use. The route line, stops and recording work without one.

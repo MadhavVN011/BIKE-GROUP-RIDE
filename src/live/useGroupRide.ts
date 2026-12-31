@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { ensureGpsRequested } from '../backgroundLocation.ts';
 import { positionAt, type RiderState, type Route } from '../group/groupRide.ts';
-import { announceFailure, dismissAlert, liveInfo, matchRider, session } from './liveSession.ts';
+import { announceFailure, dismissAlert, liveInfo, matchRider, readChat, session } from './liveSession.ts';
 import type { LiveView } from './liveView.ts';
 import type { LiveRider } from './protocol.ts';
 import { regroupView } from './regroup.ts';
@@ -18,7 +18,7 @@ export function useSession() {
 /** Everything the live ride screen shows. */
 export function useLiveView(route: Route): LiveView {
   const state = useSyncExternalStore(session.subscribe, session.getState);
-  const { you: place, alerts, recent, regroup, detour } = useSyncExternalStore(liveInfo.subscribe, liveInfo.get);
+  const { you: place, alerts, recent, regroup, chatRead, detour } = useSyncExternalStore(liveInfo.subscribe, liveInfo.get);
   const [, setTick] = useState(0);
   const active = state.phase === 'none' ? null : state;
   const live = state.phase === 'live';
@@ -70,6 +70,7 @@ export function useLiveView(route: Route): LiveView {
   const distance = place?.distance ?? 0;
 
   const captain = riders.find((rider) => rider.captain);
+  const jam = active?.ride?.jam;
 
   function attempt(work: () => void) {
     try {
@@ -112,6 +113,9 @@ export function useLiveView(route: Route): LiveView {
     shareStatus: (kind) => session.setStatus(kind),
     clearStatus: () => session.setStatus(null),
     sendMessage: (text) => attempt(() => session.sendMessage(text)),
+    chat: active?.chat ?? [],
+    unread: active?.chat.filter(({ at, riderId }) => at > chatRead && riderId !== active.riderId).length ?? 0,
+    readChat,
     regroup: (stopId) => attempt(() => session.regroup(stopId)),
     regrouped: () => attempt(() => session.regrouped()),
     regrouping: regroupView({
@@ -122,6 +126,12 @@ export function useLiveView(route: Route): LiveView {
       captain: { name: captain?.name ?? 'the captain', you: me?.captain ?? false },
       done: regroup !== null && regroup.done && regroup.since === active?.ride?.regroup?.since,
     }),
+    jam: jam ? {
+      url: jam.url,
+      host: jam.riderId === active?.riderId ? 'You' : riders.find(({ id }) => id === jam.riderId)?.name ?? 'Someone',
+      yours: jam.riderId === active?.riderId || (me?.captain ?? false),
+    } : null,
+    shareJam: (url) => attempt(() => session.shareJam(url)),
     recent,
     sharing: active?.sharing ?? false,
     setSharing: (on) => session.setSharing(on),

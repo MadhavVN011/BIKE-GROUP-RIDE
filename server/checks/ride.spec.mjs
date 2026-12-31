@@ -67,7 +67,7 @@ test('friends create, join, start, share, signal, talk, regroup and end a ride',
   rider.send({ type: 'voice', mime: 'audio/mp4', seconds: 3, data: 'AAAA' });
   await captain.until(() => captain.last('voice'));
   expect(captain.last('voice')).toMatchObject({ riderId: binu.riderId, riderName: 'Binu', mime: 'audio/mp4', seconds: 3, data: 'AAAA' });
-  expect((await stored(asha.code)).text).not.toMatch(/AAAA|Wait for me/);
+  expect((await stored(asha.code)).text).not.toContain('AAAA');
 
   captain.send({ type: 'regroup', stopId: 's1' });
   await rider.until(() => rider.last('regroup')?.regroup.stopId === 's1');
@@ -574,4 +574,88 @@ test('riders hear since when someone has stood still', async () => {
   const moved = await send({ latitude: here.latitude + 0.0008 });
   expect(moved.stillSince).toBe(moved.at);
   expect(JSON.stringify(captain.rider(binu.riderId) ?? {})).not.toContain('anchor');
+});
+
+test('any rider can share a Spotify Jam, which later riders also see', async () => {
+  const url = 'https://spotify.link/AbC123';
+  const { code, phones: [captain, binu, joel] } = await liveRide('Binu', 'Joel');
+  binu.send({ type: 'jam', url });
+  await captain.until(() => captain.last('jam'));
+  expect(captain.last('jam').jam).toMatchObject({ url, riderId: binu.id });
+  const late = await connect(await join(code, 'Meera'));
+  await late.until(() => late.ride());
+  expect(late.ride().jam).toMatchObject({ url });
+
+  joel.send({ type: 'jam', url: null });
+  await joel.until(() => joel.last('error'));
+  expect(joel.last('error').error).toBe('not-allowed');
+  captain.send({ type: 'jam', url: null });
+  await late.until(() => late.last('jam')?.jam === null);
+
+  binu.send({ type: 'jam', url });
+  await captain.until(() => captain.last('jam').jam);
+  binu.send({ type: 'leave' });
+  await captain.until(() => captain.ride()?.riders.length === 3);
+  expect(captain.ride().jam).toBeNull();
+});
+
+test('only links to Spotify can be shared as a Jam', async () => {
+  const { phones: [captain, rider] } = await liveRide('Binu');
+  const wrong = ['https://evil.example/open.spotify.com/', 'https://open.spotify.com.evil.example/a', 'http://spotify.link/a', 'https://spotify.link/a b', 'intent://spotify.link/a', '', 5];
+  for (const url of wrong.slice(0, 5)) rider.send({ type: 'jam', url });
+  await rider.until(() => rider.of('error').length === 5);
+  expect(rider.of('error').every(({ error }) => error === 'bad-request')).toBe(true);
+  await settle();
+  expect(captain.of('jam')).toEqual([]);
+});
+
+test('the Spotify page hands the answer to the app, and nothing else', async () => {
+  const phone = { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 15)' } };
+  const good = await request('/spotify?code=AQ-b_1&state=xyz&extra=1', phone);
+  expect(good.status).toBe(200);
+  expect(good.headers.get('Cache-Control')).toBe('no-store');
+  const text = await good.text();
+  expect(text).toContain('href="intent://spotify?code=AQ-b_1&#38;state=xyz#Intent;scheme=bikeridegroup;package=com.bikeridegroup.app;end"');
+  expect(text).not.toContain('extra');
+  expect(await (await request('/spotify?error=access_denied&state=xyz')).text()).toContain('href="bikeridegroup://spotify?state=xyz&#38;error=access_denied"');
+  const bad = await request('/spotify?code=%22%3E%3Cscript%3E&state=xyz#');
+  expect(bad.status).toBe(400);
+  expect(await bad.text()).not.toContain('<script>');
+  expect((await request('/spotify')).status).toBe(400);
+});
+
+test('the chat is kept for riders who join later or were away, until the ride ends', async () => {
+  const { code, members, phones: [captain, binu] } = await liveRide('Binu');
+  binu.send({ type: 'message', text: 'Tea at the next stop?' });
+  await captain.until(() => captain.last('event')?.event.kind === 'message');
+  await binu.until(() => binu.last('chat'));
+  const [said] = binu.last('chat').messages;
+  expect(said).toMatchObject({ id: captain.last('event').event.id, riderId: binu.id, riderName: 'Binu', text: 'Tea at the next stop?' });
+  expect(captain.of('chat')).toEqual([]);
+  binu.socket.close(1000);
+  await captain.until(() => captain.rider(binu.id)?.online === false);
+  captain.send({ type: 'message', text: 'Yes' });
+  await captain.until(() => captain.last('chat'));
+  await evictDurableObject(rideObject(code));
+
+  for (const phone of [await connect(members[1]), await connect(await join(code, 'Meera'))]) {
+    await phone.until(() => phone.last('chat'));
+    expect(phone.last('chat').messages.map(({ riderName, text }) => `${riderName}: ${text}`)).toEqual(['Binu: Tea at the next stop?', 'Asha: Yes']);
+  }
+  expect((await stored(code)).text).toContain('Tea at the next stop');
+  (await connect(members[0])).send({ type: 'end' });
+  await vi.waitFor(async () => expect((await stored(code)).text).not.toContain('Tea at the next stop'));
+});
+
+test('only the newest messages of a chat are kept', async () => {
+  const { code, members, phones: [captain] } = await liveRide();
+  await runInDurableObject(rideObject(code), (ride) => {
+    ride.chat = Array.from({ length: limits.chat }, (_, id) => ({ id: `${id}`, at: id, riderId: 'x', riderName: 'X', text: `${id}` }));
+  });
+  captain.send({ type: 'message', text: 'newest' });
+  await captain.until(() => captain.last('chat'));
+  const again = await connect(members[0]);
+  await again.until(() => again.last('chat'));
+  const { messages } = again.last('chat');
+  expect([messages.length, messages[0].text, messages.at(-1).text]).toEqual([limits.chat, '1', 'newest']);
 });

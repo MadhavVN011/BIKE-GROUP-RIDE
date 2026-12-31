@@ -1,6 +1,6 @@
 // Turns untrusted JSON into messages with known fields only, or null when anything is wrong.
 import {
-  limits, type ClientMessage, type NewRider, type PlanStop, type RidePlan, type RouteData, type StatusKind,
+  limits, parseJam, type ClientMessage, type NewRider, type PlanStop, type RidePlan, type RouteData, type StatusKind,
 } from '../../src/live/protocol.ts';
 import { distanceBetween } from '../../src/ride.ts';
 
@@ -172,6 +172,12 @@ function toMessage(input: unknown, now: number): ClientMessage {
         seconds: Math.min(limits.voiceSeconds, number(seconds, 0, limits.voiceSeconds + 1)),
         data: pattern(data, /^[A-Za-z0-9+/]+={0,2}$/),
       };
+    }
+    case 'jam': {
+      if (message.url === null) return { type: 'jam', url: null };
+      const url = typeof message.url === 'string' ? parseJam(message.url) : null;
+      if (!url || url !== message.url) throw new Invalid();
+      return { type: 'jam', url };
     }
     case 'leave':
     case 'start':

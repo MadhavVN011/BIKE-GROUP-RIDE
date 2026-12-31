@@ -41,7 +41,7 @@ export function ProfileSheet({ profile, action = 'Save', onPartners, onDone, onB
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.fill}>
     <View style={styles.fill}>
-    <Sheet style={styles.sheet} footer={<Pill primary grow label={action} disabled={!name} onPress={finish} />}>
+    <Sheet page style={styles.sheet} footer={<Pill primary grow label={action} disabled={!name} onPress={finish} />}>
       <SheetTitle title="About you" onBack={onBack} />
       {onPartners && <Row icon="groups" title="Partners" detail="Who can use the app" onPress={onPartners} />}
       <View style={styles.fields}>

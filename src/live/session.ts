@@ -1,7 +1,7 @@
 import { distanceBetween } from '../ride.ts';
 import {
   closeCodes, limits, ping, pong,
-  type ClientMessage, type ErrorCode, type LiveRider, type Membership, type NewRider, type RideEvent,
+  type ChatMessage, type ClientMessage, type ErrorCode, type LiveRider, type Membership, type NewRider, type RideEvent,
   type RidePlan, type RidePreview, type RideSnapshot, type ServerMessage, type StatusKind,
 } from './protocol.ts';
 
@@ -30,6 +30,8 @@ export type ActiveSession = {
   sharing: boolean;
   /** A status the server has not confirmed yet. Kind null means riding again; since is server time. */
   unsentStatus: { kind: StatusKind | null; since: number } | null;
+  /** Oldest first. */
+  chat: ChatMessage[];
 };
 
 /** The notice says why the last ride closed, when this rider did not choose to leave it. */
@@ -227,6 +229,7 @@ export function createRideSession({ serverUrl, storage, secrets, fetch, headers,
       connection: 'connecting',
       sharing: false,
       unsentStatus: null,
+      chat: [],
     }, membership.token);
     saveRide();
     await settled();
@@ -243,7 +246,7 @@ export function createRideSession({ serverUrl, storage, secrets, fetch, headers,
         sayGoodbyes();
       }
       if (server && saved && savedToken && state.phase === 'none') {
-        begin({ ...JSON.parse(saved), connection: 'connecting' }, savedToken);
+        begin({ chat: [], ...JSON.parse(saved), connection: 'connecting' }, savedToken);
       }
     })().catch(() => {
       restoring = undefined;
@@ -431,9 +434,16 @@ export function createRideSession({ serverUrl, storage, secrets, fetch, headers,
     } else if (message.type === 'regroup') {
       if (state.ride) update({ ride: { ...state.ride, regroup: message.regroup }, serverOffset });
       saveRide();
+    } else if (message.type === 'jam') {
+      if (state.ride) update({ ride: { ...state.ride, jam: message.jam }, serverOffset });
+      saveRide();
     } else if (message.type === 'planned') {
       answerPlan();
+    } else if (message.type === 'chat') {
+      addToChat(message.messages);
     } else if (message.type === 'event') {
+      const { event } = message;
+      if (event.kind === 'message') addToChat([{ id: event.id, at: event.at, riderId: event.riderId, riderName: event.riderName, text: event.text }]);
       emit({ type: 'event', event: message.event });
     } else if (message.type === 'voice') {
       const { riderId, riderName, mime, seconds, data: audio } = message;
@@ -442,6 +452,15 @@ export function createRideSession({ serverUrl, storage, secrets, fetch, headers,
       if (planAnswer) answerPlan(message.error);
       else emit({ type: 'refused', message: errorText[message.error] });
     }
+  }
+
+  function addToChat(messages: ChatMessage[]) {
+    if (state.phase === 'none') return;
+    const known = new Set(state.chat.map(({ id }) => id));
+    const added = messages.filter(({ id }) => !known.has(id));
+    if (added.length === 0) return;
+    update({ chat: [...state.chat, ...added].sort((a, b) => a.at - b.at).slice(-limits.chat) });
+    saveRide();
   }
 
   function changeRider(id: string, change: Partial<LiveRider>, serverOffset: number) {
@@ -561,6 +580,8 @@ export function createRideSession({ serverUrl, storage, secrets, fetch, headers,
     remove: (riderId: string) => act({ type: 'remove', riderId }),
     regroup: (stopId: string | null) => act({ type: 'regroup', stopId }),
     regrouped: () => act({ type: 'regrouped' }),
+    /** Null stops sharing it. */
+    shareJam: (url: string | null) => act({ type: 'jam', url }),
     sendMessage: (text: string) => act({ type: 'message', text }),
     sendVoice: (clip: VoiceClip) => act({ type: 'voice', ...clip }),
 

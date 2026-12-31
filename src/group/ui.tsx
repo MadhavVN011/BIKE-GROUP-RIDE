@@ -3,7 +3,7 @@ import {
   Pressable, ScrollView, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayout } from '../layout';
 import { themed, useColors } from '../theme';
 import type { PlanStop } from '../live/protocol';
 import type { StatusKind } from './groupRide';
@@ -30,16 +30,22 @@ export function Icon({ name, size = 22, tint }: { name: IconName; size?: number;
   return <MaterialIcons name={name} size={size} color={tint ?? color.text} />;
 }
 
-export function Sheet({ children, footer, style, onHeight }: {
+export function Sheet({ children, footer, style, page = false, onHeight }: {
   children: ReactNode;
+  /** Fills the screen instead of lying on a map. */
+  page?: boolean;
   footer?: ReactNode;
   style?: StyleProp<ViewStyle>;
   onHeight?: (height: number) => void;
 }) {
   const styles = useStyles();
-  const { bottom } = useSafeAreaInsets();
+  const { wide, column, width, insets: { bottom } } = useLayout();
+  const side = Math.max(0, (width - 640) / 2);
   return (
-    <View style={[styles.sheet, style]} onLayout={({ nativeEvent }) => onHeight?.(nativeEvent.layout.height)}>
+    <View
+      style={[styles.sheet, style, wide && (page ? { left: side, right: side } : [column, styles.beside])]}
+      onLayout={({ nativeEvent }) => onHeight?.(nativeEvent.layout.height)}
+    >
       <ScrollView
         style={styles.sheetScroll}
         contentContainerStyle={[styles.sheetContent, { paddingBottom: footer ? 16 : bottom + 20 }]}
@@ -242,6 +248,8 @@ const useStyles = themed((color) => ({
     borderTopRightRadius: 22,
     boxShadow: '0 -2px 12px rgba(0, 0, 0, 0.18)',
   },
+  /** Leaves room above for a search bar or directions. */
+  beside: { maxHeight: '72%' },
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
   sheetContent: { paddingTop: 18, paddingHorizontal: 18 },
   sheetFooter: {

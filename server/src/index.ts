@@ -1,5 +1,5 @@
 import { closeCodes, codeAlphabet, codeLength, errorStatus, parseInvite, type ErrorCode, type Membership } from '../../src/live/protocol.ts';
-import { joinPage } from './page.ts';
+import { joinPage, spotifyPage } from './page.ts';
 import type { Env } from './ride.ts';
 import type { Member } from './club.ts';
 import { maximumInput, parseCode, parseCutOff, parseId, parsePartner } from './validate.ts';
@@ -21,6 +21,7 @@ export default {
 async function respond(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (pathname === '/') return new Response('The Bike Ride Group server is running.');
+  if (pathname === '/spotify' && request.method === 'GET') return spotifyPage(request);
   if (pathname === '/login' && request.method === 'POST') return signIn(request, env);
   if (pathname === '/me' && request.method === 'GET') {
     const member = await signedIn(request, env);

@@ -75,7 +75,7 @@ export function Partners({ onBack }: { onBack: () => void }) {
   return (
     <KeyboardAvoidingView behavior="padding" style={styles.fill}>
       <View style={styles.fill}>
-        <Sheet
+        <Sheet page
           style={styles.sheet}
           footer={someIn || someOut ? (
             <>

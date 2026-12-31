@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { setImmediate as immediate } from 'node:timers/promises';
-import { addAlert, eventAlert, newStatusAlerts, openAlerts, planChange, regroupAlert } from '../src/live/alerts.ts';
+import { addAlert, eventAlert, jamAlert, newStatusAlerts, openAlerts, planChange, regroupAlert } from '../src/live/alerts.ts';
 import { createSoundQueue } from '../src/live/soundQueue.ts';
 
 const rider = (id, kind, since = 1000) => ({ id, name: id, status: kind && { kind, since } });
@@ -141,4 +141,13 @@ test('nothing plays while the rider is talking', async () => {
   queue.release();
   assert.deepEqual(log, ['voice']);
   await end('voice');
+});
+
+test('a shared Jam is announced once, and not to who shared it', () => {
+  const ride = { jam: { url: 'https://spotify.link/a', riderId: 'b', since: 5 }, riders: [{ id: 'a', name: 'Asha' }, { id: 'b', name: 'Binu' }] };
+  assert.equal(jamAlert(ride, null, 'a').title, 'Binu shared a Jam');
+  assert.equal(jamAlert(ride, 5, 'a'), null);
+  assert.equal(jamAlert(ride, null, 'b'), null);
+  assert.equal(jamAlert({ ...ride, jam: null }, null, 'a'), null);
+  assert.equal(jamAlert({ riders: ride.riders }, null, 'a'), null);
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PanResponder, Pressable, ScrollView, Switch, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLayout } from '../layout';
 import type { MapAvatar, MapOptions } from '../map/options';
 import { loadProfile, saveProfile, type Profile } from '../profile';
 import { themed, useColors } from '../theme';
@@ -19,7 +19,7 @@ export function RideMenu({ header, options, onOptions, onClose, items }: {
 }) {
   const styles = useStyles();
   const color = useColors();
-  const { bottom } = useSafeAreaInsets();
+  const { wide, column, insets: { bottom } } = useLayout();
   const [choosing, setChoosing] = useState(false);
   const swipe = useSwipe('down', onClose);
   const toggle = (label: string, value: boolean, onValueChange: (on: boolean) => void) => (
@@ -33,7 +33,7 @@ export function RideMenu({ header, options, onOptions, onClose, items }: {
   );
   const settings = items.at(-1)!;
   return (
-    <View style={styles.sheet}>
+    <View style={[styles.sheet, column, wide && styles.beside]}>
       <View {...swipe}>
         <Handle label="Close the menu" onPress={onClose} />
         <View style={styles.header}>{header}</View>
@@ -164,6 +164,7 @@ const useStyles = themed((color) => ({
     backgroundColor: color.background,
     boxShadow: '0 -2px 12px rgba(0, 0, 0, 0.18)',
   },
+  beside: { maxHeight: '72%' },
   header: { paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: color.border },
   handleArea: { alignItems: 'center', paddingTop: 8, paddingBottom: 8 },
   handle: { width: 34, height: 5, borderRadius: 3, backgroundColor: color.muted },

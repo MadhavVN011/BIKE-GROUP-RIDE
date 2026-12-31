@@ -40,13 +40,16 @@ They ride near the captain once the captain starts the ride and shares a locatio
 | Each rider's latest position | Only while the ride is live and that rider is sharing. There is no history. |
 | Statuses, such as "Need help" | Until cleared, or the ride ends |
 | A request to regroup, and where the captain was when asking | Until the captain says everyone is there, or the ride ends. The place is also deleted when the captain stops sharing or leaves. |
+| A Spotify Jam link, and who shared it | Until they or the captain stop sharing it, they leave, or the ride ends |
 | Partners' names, whether they are cut off, when they last used the app, and the codes of their latest rides | Until the captain removes them |
-| Messages and voice clips | Never. They go straight to the other phones. |
+| Chat messages, the newest 100 | Until the ride ends |
+| Voice clips | Never. They go straight to the other phones. |
 
 - A live ride ends by itself after 24 hours.
 - A ride that never starts is deleted 30 days after the meeting time, or 30 days after it was created if it has none. Changing the plan gives it at least 30 more days.
 - A rider who leaves is deleted at once. When everyone has left, so is the ride.
 - Only a fingerprint of each sign-in code and of each phone's secret key is kept, not the code or key.
+- Signing in to Spotify comes back through `/spotify`, which passes the answer to the app and keeps nothing. The app talks to Spotify itself.
 - The server does not log names, phone numbers, positions or keys, and request logs are off.
 - Cloudflare can restore a database to any point in the past 30 days. Only the owner of the Cloudflare account could do that, and it would take extra code.
 

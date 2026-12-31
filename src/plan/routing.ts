@@ -66,6 +66,21 @@ export async function findWayBack(from: Coordinate & { heading: number | null },
   return { ...route, turns: route.turns?.filter(({ kind }) => kind !== 'arrive') };
 }
 
+/** From one point of a route past a place and back onto the route, both in the direction of the ride. */
+export async function findWayPast(from: Facing, place: Place, to: Facing, signal?: AbortSignal) {
+  await waitForTurn(signal);
+  const facing = ({ latitude, longitude, heading }: Facing) => ({ lat: latitude, lon: longitude, heading: Math.round(heading) % 360, heading_tolerance: 60 });
+  const legs = await requestLegs({
+    locations: [facing(from), { lat: place.latitude, lon: place.longitude }, facing(to)],
+    costing: 'motorcycle',
+    units: 'kilometers',
+  }, signal);
+  const unnamed = { id: '', name: '', detail: '' };
+  return buildRoute([{ ...from, ...unnamed }, place, { ...to, ...unnamed }], legs);
+}
+
+type Facing = Coordinate & { heading: number };
+
 let nextRequestAt = 0;
 
 /** The service is free and shared: one request per second at most. */

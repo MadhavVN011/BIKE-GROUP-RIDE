@@ -537,3 +537,14 @@ test('a phone clock set back by an hour does not stop anything', async () => {
   await deliver(session);
   assert.equal(session.getState().connection, 'online');
 });
+
+test('the chat fills up from what the server kept and what is said now, once each', async () => {
+  const { session, phone, everyone } = await liveRide();
+  const message = (id, at, riderId = 'binu') => ({ id, at, riderId, riderName: riderId, text: id });
+  everyone({ type: 'chat', messages: [message('one', 1), message('two', 2)] });
+  everyone({ type: 'event', event: { ...message('three', 3), kind: 'message' } });
+  everyone({ type: 'chat', messages: [message('one', 1), message('two', 2), message('three', 3), message('late', 2.5)] });
+  assert.deepEqual(session.getState().chat.map(({ id }) => id), ['one', 'two', 'late', 'three']);
+  await immediate();
+  assert.equal(JSON.parse(phone.storage.get('live-ride')).chat.length, 4);
+});

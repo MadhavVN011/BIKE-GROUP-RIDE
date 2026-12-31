@@ -5,25 +5,33 @@ const color = palettes.light;
 const androidPackage = 'com.bikeridegroup.app';
 
 export function joinPage(request: Request, ride: RidePreview | null, busy?: 'busy') {
-  const nonce = crypto.randomUUID();
-  const status = busy ? 429 : ride ? 200 : 404;
-  return new Response(page(request, ride, nonce, Boolean(busy)), {
-    status,
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy':
-        `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-      'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
-      'X-Content-Type-Options': 'nosniff',
-      'X-Robots-Tag': 'noindex',
-    },
-  });
+  const title = ride ? `Join ${ride.name}` : busy ? 'Too many tries' : 'Ride not found';
+  const body = ride ? invitation(request, ride) : `<h1>${title}</h1>
+<p class="note">${busy ? 'Wait a minute, then open the link again.' : 'The code may be wrong, or the ride may be over. Ask the captain for a new link.'}</p>`;
+  return page(title, body, ride ? localTime : null, busy ? 429 : ride ? 200 : 404);
 }
 
-function page(request: Request, ride: RidePreview | null, nonce: string, busy: boolean) {
-  const title = ride ? `Join ${ride.name}` : busy ? 'Too many tries' : 'Ride not found';
-  return `<!DOCTYPE html>
+/** Where Spotify sends the rider after signing in. The answer goes on to the app, which alone can use it. */
+export function spotifyPage(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const answer = new URLSearchParams();
+  for (const [name, allowed] of [['code', /^[\w-]{1,2000}$/], ['state', /^[\w-]{1,200}$/], ['error', /^[\w ]{1,100}$/]] as const) {
+    const value = searchParams.get(name);
+    if (value && allowed.test(value)) answer.set(name, value);
+  }
+  if (!answer.has('state') || !(answer.has('code') || answer.has('error'))) {
+    return page('Connect Spotify in the app', '<h1>Connect Spotify in the app</h1>\n<p class="note">Open the app, then go to Music in a ride.</p>', null, 400);
+  }
+  const link = appLink(request, `spotify?${answer}`);
+  return page('Back to the app', `<p class="app">Bike Ride Group</p>
+<h1>${answer.has('code') ? 'Almost done' : 'Spotify was not connected'}</h1>
+<p class="note">Go back to the app to ${answer.has('code') ? 'finish connecting Spotify' : 'try again'}.</p>
+<a class="open" href="${escape(link)}">Open the app</a>`, openAtOnce, 200);
+}
+
+function page(title: string, body: string, script: string | null, status: number) {
+  const nonce = crypto.randomUUID();
+  const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -36,12 +44,23 @@ function page(request: Request, ride: RidePreview | null, nonce: string, busy: b
 </head>
 <body>
 <main>
-${ride ? invitation(request, ride) : `<h1>${title}</h1>
-<p class="note">${busy ? 'Wait a minute, then open the link again.' : 'The code may be wrong, or the ride may be over. Ask the captain for a new link.'}</p>`}
+${body}
 </main>
-${ride ? `<script nonce="${nonce}">${script}</script>` : ''}
+${script ? `<script nonce="${nonce}">${script}</script>` : ''}
 </body>
 </html>`;
+  return new Response(html, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Security-Policy':
+        `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Robots-Tag': 'noindex',
+    },
+  });
 }
 
 function invitation(request: Request, ride: RidePreview) {
@@ -67,12 +86,15 @@ function open(request: Request, code: string) {
   const url = new URL(request.url);
   const missing = url.searchParams.has('no-app');
   const path = `join/${code}`;
-  // Android opens the fallback address when the app is missing, instead of searching the Play Store for it.
-  const link = /Android/i.test(request.headers.get('User-Agent') ?? '')
-    ? `intent://${path}#Intent;scheme=${appScheme};package=${androidPackage};S.browser_fallback_url=${encodeURIComponent(`${url.origin}/${path}?no-app`)};end`
-    : `${appScheme}://${path}`;
+  const link = appLink(request, path, `${url.origin}/${path}?no-app`);
   return `${missing ? '<p class="closed" role="alert">The app is not on this phone yet. Ask the captain to send it to you, then come back here.</p>' : ''}
 <a class="open" href="${escape(link)}">Open in the app</a>`;
+}
+
+function appLink(request: Request, path: string, fallback?: string) {
+  if (!/Android/i.test(request.headers.get('User-Agent') ?? '')) return `${appScheme}://${path}`;
+  // Android opens the fallback address when the app is missing, instead of searching the Play Store for it.
+  return `intent://${path}#Intent;scheme=${appScheme};package=${androidPackage};${fallback ? `S.browser_fallback_url=${encodeURIComponent(fallback)};` : ''}end`;
 }
 
 function meeting({ meetAt, meetPlace }: RidePreview) {
@@ -94,10 +116,13 @@ function escape(text: string) {
 
 const timeFormat = { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' } as const;
 
-const script = `
+const localTime = `
 const time = document.querySelector('time');
 if (time) time.textContent = new Intl.DateTimeFormat(undefined, ${JSON.stringify(timeFormat)}).format(new Date(time.dateTime));
 `;
+
+/** Browsers may refuse this without a tap. Then the button is there. */
+const openAtOnce = `location.href = document.querySelector('.open').href;`;
 
 const styles = `
 * { box-sizing: border-box; margin: 0; }
