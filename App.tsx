@@ -9,10 +9,13 @@ import { JoinRide } from './src/group/JoinRide';
 import { LiveRide } from './src/group/LiveRide';
 import { Lobby } from './src/group/Lobby';
 import { mapStop, PlanRide, type Upcoming } from './src/group/PlanRide';
+import { Partners } from './src/group/Partners';
 import { ProfileSheet } from './src/group/ProfileSheet';
+import { Gate } from './src/group/SignIn';
 import { Pill, useText } from './src/group/ui';
 import { useDemoRide } from './src/group/useDemoRide';
 import { applyChosenLook } from './src/appearance';
+import { account } from './src/live/account';
 import { announceFailure, serverUrl, session } from './src/live/liveSession';
 import { parseInvite, type NewRider, type RidePlan, type RideSnapshot } from './src/live/protocol';
 import type { ActiveSession } from './src/live/session';
@@ -31,7 +34,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="auto" />
-      <Home />
+      <Gate><Home /></Gate>
     </SafeAreaProvider>
   );
 }
@@ -43,6 +46,19 @@ async function openedWith() {
   if (!code || await Storage.getItem(joinedKey) !== code) return url;
   const over = await session.preview(code).then(({ phase }) => phase === 'ended', () => true);
   return over ? null : url;
+}
+
+function accessNow() {
+  const state = account.getState();
+  return state.phase === 'open' ? state.access : null;
+}
+
+/** The partners go first: they check in when the ride ends, and have to be cut off by then. */
+async function endAndCutOff() {
+  const problem = await account.setCutOff(null, true).then(() => null, (error: Error) => error.message);
+  session.end();
+  if (problem) Alert.alert('The ride is over, but partners were not cut off', `${problem} You can do it under About you, Partners.`);
+  else Alert.alert('Ride ended', 'Your partners are cut off. Let them back in under About you, Partners.');
 }
 
 const joinedKey = 'joined-ride';
@@ -71,6 +87,7 @@ function Home() {
   const [afterProfile, setAfterProfile] = useState<{ action: string; run: (profile: Profile) => void } | null>(null);
   const [invite, setInvite] = useState<string | null>(null);
   const [demo, setDemo] = useState<RidePlan | null>(null);
+  const [partnersOpen, setPartnersOpen] = useState(false);
   const [soloOpen, setSoloOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   /** Null until someone chooses. A ride can be days away, so the rest of the app stays within reach. */
@@ -81,7 +98,11 @@ function Home() {
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    loadProfile().then(setProfile, () => setProblem('Could not open your details on this phone.'));
+    loadProfile().then((saved) => {
+      const access = accessNow();
+      // The captain already typed their name.
+      setProfile(!saved.name && access?.role === 'partner' ? { ...saved, name: access.name } : saved);
+    }, () => setProblem('Could not open your details on this phone.'));
   }, []);
 
   useEffect(() => {
@@ -199,12 +220,16 @@ function Home() {
 
   if (!restored || !profile) return <Waiting message={problem} />;
   // A ride that starts comes first, because this phone only records and shares from its screen.
+  if (partnersOpen && state.phase !== 'live') {
+    return <View style={styles.screen}><Partners onBack={() => setPartnersOpen(false)} /></View>;
+  }
   if (afterProfile && state.phase !== 'live') {
     return (
       <View style={styles.screen}>
         <ProfileSheet
           profile={profile}
           action={afterProfile.action}
+          onPartners={accessNow()?.role === 'captain' ? () => setPartnersOpen(true) : undefined}
           onBack={() => setAfterProfile(null)}
           onDone={(next) => {
             setProfile(next);
@@ -402,6 +427,7 @@ function RealRide({ route, ride, problem, onChange, onEnd }: {
       talk={talk}
       onChange={onChange}
       onEnd={() => onEnd(view.captain)}
+      onEndAndCutOff={accessNow()?.role === 'captain' ? () => void endAndCutOff() : undefined}
     />
   );
 }

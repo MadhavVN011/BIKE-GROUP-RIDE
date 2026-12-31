@@ -21,11 +21,14 @@ const [address, invite, count = '3'] = process.argv.slice(2);
 const code = parseInvite(invite ?? '');
 const riderCount = Number(count);
 if (!/^https?:\/\//.test(address ?? '') || !code || !(Number.isInteger(riderCount) && riderCount > 0 && riderCount < limits.riders)) {
-  console.error(`Use: node simulate.mjs <server url> <CODE> [riders, 1 to ${limits.riders - 1}]`);
+  console.error(`Use: SIGN_IN_CODE=<your code> node simulate.mjs <server url> <CODE> [riders, 1 to ${limits.riders - 1}]`);
   process.exit(1);
 }
 const server = address.replace(/\/+$/, '');
 const riders = [];
+/** The captain's or a partner's sign-in code. */
+const signInCode = process.env.SIGN_IN_CODE ?? '';
+let headers;
 let leaving = false;
 
 class Rider {
@@ -43,7 +46,7 @@ class Rider {
 
   async join() {
     const response = await fetch(`${server}/rides/${code}/riders`, {
-      method: 'POST', body: JSON.stringify({ rider: { name: this.name, color: this.color, phone: null } }),
+      method: 'POST', headers, body: JSON.stringify({ rider: { name: this.name, color: this.color, phone: null } }),
     });
     const answer = await response.json();
     if (!response.ok) throw new Error(`${this.name} could not join: ${answer.error}`);
@@ -149,6 +152,10 @@ process.on('SIGINT', leaveAll);
 process.on('SIGTERM', leaveAll);
 
 try {
+  const login = await fetch(`${server}/login`, { method: 'POST', body: JSON.stringify({ code: signInCode }) });
+  const answer = await login.json();
+  if (!login.ok) throw new Error(`Could not sign in with SIGN_IN_CODE: ${answer.error}`);
+  headers = { Authorization: `Bearer ${answer.token}` };
   for (let index = 0; index < riderCount; index += 1) {
     const rider = new Rider(index);
     riders.push(rider);

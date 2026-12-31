@@ -1,8 +1,9 @@
+import { env } from 'cloudflare:workers';
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, expect, test, vi } from 'vitest';
 import { closeCodes, limits } from '../../src/live/protocol.ts';
 import {
-  connect, create, day, here, join, liveRide, newAddress, newPlan, newRider, post, request, rideObject, settle,
+  addPartner, connect, create, day, here, join, liveRide, signIn, newAddress, newPlan, newRider, post, request, rideObject, settle,
 } from './helpers.mjs';
 
 afterEach(() => {
@@ -83,7 +84,7 @@ test('friends create, join, start, share, signal, talk, regroup and end a ride',
   const again = await connect(binu);
   await again.until(() => again.closed === closeCodes.ended);
   expect(again.ride().phase).toBe('ended');
-  expect((await post(`/rides/${asha.code}/riders`, { rider: newRider('Late') })).status).toBe(410);
+  expect((await post(`/rides/${asha.code}/riders`, { rider: newRider('Late') }, { headers: await signIn() })).status).toBe(410);
 });
 
 test('positions reach riders only while the ride is live and the sender is sharing', async () => {
@@ -177,7 +178,7 @@ test('the longest-standing rider takes over from the captain, and the last one o
   second.send({ type: 'leave' });
   third.send({ type: 'leave' });
   await third.until(() => third.closed === closeCodes.left);
-  expect((await request(`/rides/${code}`)).status).toBe(404);
+  expect((await request(`/rides/${code}`, { headers: await signIn() })).status).toBe(404);
   expect(await stored(code)).toEqual({ text: '[]', alarm: null });
   const late = await connect(members[1]);
   await late.until(() => late.closed === closeCodes.notAllowed);
@@ -371,13 +372,14 @@ test('requests are checked before anything is stored', async () => {
     { ...good, ...route({ roads: Array(3000).fill({ at: 0, name: 'x'.repeat(190) }) }) },
     { ...good, plan: { ...plan, stops: Array(limits.stops + 1).fill(plan.stops[0]) } },
   ];
+  const headers = await signIn();
   for (const body of bad) {
-    const response = await post('/rides', body);
+    const response = await post('/rides', body, { headers });
     expect([response.status, await response.json()], JSON.stringify(body).slice(0, 200)).toEqual([400, { error: 'bad-request' }]);
   }
   const { code } = await create({ ...plan, extra: 'dropped' }, { ...newRider('Asha'), extra: 'dropped' });
   expect((await stored(code)).text).not.toContain('dropped');
-  expect((await post(`/rides/${code}/riders`, 'x'.repeat(2000))).status).toBe(400);
+  expect((await post(`/rides/${code}/riders`, 'x'.repeat(2000), { headers })).status).toBe(400);
 
   const biggest = Array.from({ length: limits.routePoints }, (_, index) => [18 + index / 1e5, 73.123456]);
   await create(newPlan(route({ coordinates: biggest, meters: 45_000 }).plan));
@@ -387,7 +389,7 @@ test('the preview shows only what an invited friend needs', async () => {
   const plan = newPlan();
   const { code } = await create(plan);
   await join(code, 'Binu');
-  const response = await request(`/rides/${code.toLowerCase()}`);
+  const response = await request(`/rides/${code.toLowerCase()}`, { headers: await signIn() });
   expect(await response.json()).toEqual({
     code, phase: 'lobby', name: 'Sunday ride', captain: 'Asha', start: 'Pune', destination: 'Lonavala',
     meters: 11_120, meetAt: plan.meetAt, meetPlace: 'Fuel station', riders: 2,
@@ -395,10 +397,11 @@ test('the preview shows only what an invited friend needs', async () => {
 });
 
 test('unknown codes, wrong tokens and other addresses are refused and store nothing', async () => {
+  const headers = await signIn();
   for (const path of ['/rides/ZZZZZZ', '/rides/nope', '/rides', '/rides/ZZZZZZ/other', '/x']) {
-    expect((await request(path)).status, path).toBe(404);
+    expect((await request(path, { headers })).status, path).toBe(404);
   }
-  expect((await post('/rides/ZZZZZZ/riders', { rider: newRider('A') })).status).toBe(404);
+  expect((await post('/rides/ZZZZZZ/riders', { rider: newRider('A') }, { headers })).status).toBe(404);
   const token = 'A'.repeat(43);
   const { code } = await create();
   for (const target of ['ZZZZZZ', code]) {
@@ -437,7 +440,7 @@ test('a ride never takes over a code that is in use', async () => {
 test('a ride takes no more riders than the limit', async () => {
   const { code } = await create();
   for (let count = 1; count < limits.riders; count += 1) await join(code, `Rider ${count}`);
-  const response = await post(`/rides/${code}/riders`, { rider: newRider('One more') });
+  const response = await post(`/rides/${code}/riders`, { rider: newRider('One more') }, { headers: await signIn() });
   expect([response.status, await response.json()]).toEqual([409, { error: 'full' }]);
 });
 
@@ -448,11 +451,13 @@ test('one address cannot create or look up many rides', async () => {
     for (let index = 0; index < tries; index += 1) refused += (await send({ address })).status === 429;
     return refused;
   };
+  const headers = await signIn();
   // Twice the limit, because a new minute can begin halfway.
-  expect(await count(30, (options) => post('/rides', {}, options))).toBeGreaterThan(0);
-  expect(await count(130, (options) => request('/rides/ZZZZZZ', options))).toBeGreaterThan(0);
+  expect(await count(30, (options) => post('/rides', {}, { ...options, headers }))).toBeGreaterThan(0);
+  expect(await count(130, (options) => request('/rides/ZZZZZZ', { ...options, headers }))).toBeGreaterThan(0);
+  expect(await count(30, (options) => post('/login', { code: 'WRONG-CODE' }, options))).toBeGreaterThan(0);
   expect(await count(130, (options) => request('/join/ZZZZZZ', options))).toBeGreaterThan(0);
-  expect(await count(130, (options) => post('/rides/ZZZZZZ/riders', { rider: newRider('A') }, options))).toBeGreaterThan(0);
+  expect(await count(130, (options) => post('/rides/ZZZZZZ/riders', { rider: newRider('A') }, { ...options, headers }))).toBeGreaterThan(0);
 });
 
 test('the join page opens the app and cannot be used to inject anything', async () => {
@@ -469,4 +474,104 @@ test('the join page opens the app and cannot be used to inject anything', async 
   const missing = await request('/join/ZZZZZZ');
   expect(missing.status).toBe(404);
   expect(await missing.text()).toContain('Ride not found');
+});
+
+const answer = async (response) => [(await response).status, await (await response).json()];
+
+test('nothing works without signing in, and partners cannot manage partners', async () => {
+  const { code } = await create();
+  const refused = [401, { error: 'signed-out' }];
+  for (const headers of [{}, { Authorization: `Bearer ${'A'.repeat(43)}` }]) {
+    expect(await answer(request('/me', { headers }))).toEqual(refused);
+    expect(await answer(request('/partners', { headers }))).toEqual(refused);
+    expect(await answer(request(`/rides/${code}`, { headers }))).toEqual(refused);
+    expect(await answer(post(`/rides/${code}/riders`, { rider: newRider('A') }, { headers }))).toEqual(refused);
+    expect(await answer(post('/rides', { rider: newRider('A'), plan: newPlan() }, { headers }))).toEqual(refused);
+  }
+  expect(await answer(post('/login', { code: 'AAAA-AAAA' }))).toEqual([403, { error: 'wrong-code' }]);
+  expect(await answer(post('/login', {}))).toEqual([400, { error: 'bad-request' }]);
+  const joel = await addPartner('Joel');
+  expect(await answer(request('/me', { headers: joel.headers }))).toEqual([200, { name: 'Joel', role: 'partner' }]);
+  expect(await answer(request('/me', { headers: await signIn('test capt code') }))).toEqual([200, { name: 'Captain', role: 'captain' }]);
+  const denied = [403, { error: 'not-allowed' }];
+  expect(await answer(request('/partners', { headers: joel.headers }))).toEqual(denied);
+  for (const path of ['', '/cut-off', '/code', '/remove']) {
+    expect(await answer(post(`/partners${path}`, { id: joel.id, name: 'X', on: false }, { headers: joel.headers }))).toEqual(denied);
+  }
+});
+
+test('cutting a partner off closes their connection at once and refuses everything until they are let back in', async () => {
+  const captain = await signIn();
+  const joel = await addPartner('Joel');
+  const meera = await addPartner('Meera');
+  const asha = await create();
+  const joelRides = await join(asha.code, 'Joel', joel.headers);
+  const [first, second, third] = [await connect(asha), await connect(joelRides), await connect(await join(asha.code, 'Meera', meera.headers))];
+  const cut = await answer(post('/partners/cut-off', { id: joel.id, on: true }, { headers: captain }));
+  expect(cut[1].partners.find(({ id }) => id === joel.id)).toMatchObject({ name: 'Joel', cutOff: true });
+  expect(cut[1].partners.find(({ id }) => id === meera.id).cutOff).toBe(false);
+  await second.until(() => second.closed === closeCodes.cutOff);
+  await first.until(() => first.ride()?.riders.length === 2);
+  expect(first.ride().riders.map(({ name }) => name)).toEqual(['Asha', 'Meera']);
+  expect([first.closed, third.closed]).toEqual([null, null]);
+  const refused = [403, { error: 'cut-off' }];
+  expect(await answer(request('/me', { headers: joel.headers }))).toEqual(refused);
+  expect(await answer(post('/login', { code: joel.code }))).toEqual(refused);
+  expect(await answer(request(`/rides/${asha.code}`, { headers: joel.headers }))).toEqual(refused);
+  expect(await answer(post(`/rides/${asha.code}/riders`, { rider: newRider('Joel') }, { headers: joel.headers }))).toEqual(refused);
+  const again = await connect(joelRides);
+  await again.until(() => again.closed === closeCodes.notAllowed);
+
+  await post('/partners/cut-off', { id: joel.id, on: false }, { headers: captain });
+  expect((await request('/me', { headers: joel.headers })).status).toBe(200);
+  await join(asha.code, 'Joel', joel.headers);
+});
+
+test('everyone but the captain can be cut off at once', async () => {
+  const joel = await addPartner('Joel');
+  const asha = await create();
+  const [first, second] = [await connect(asha), await connect(await join(asha.code, 'Joel', joel.headers))];
+  const captain = await signIn();
+  const [, { partners }] = await answer(post('/partners/cut-off', { id: null, on: true }, { headers: captain }));
+  expect(partners.every(({ cutOff }) => cutOff)).toBe(true);
+  await second.until(() => second.closed === closeCodes.cutOff);
+  await settle();
+  expect(first.closed).toBeNull();
+  expect((await request('/me', { headers: captain })).status).toBe(200);
+});
+
+test('a code works on one phone at a time, and a new code or removal signs the phone out', async () => {
+  const captain = await signIn();
+  const joel = await addPartner('Joel');
+  const newer = await signIn(joel.code);
+  expect((await request('/me', { headers: joel.headers })).status).toBe(401);
+  expect((await request('/me', { headers: newer })).status).toBe(200);
+  const [, renewed] = await answer(post('/partners/code', { id: joel.id }, { headers: captain }));
+  expect(renewed.code).toMatch(/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/);
+  expect((await request('/me', { headers: newer })).status).toBe(401);
+  expect((await post('/login', { code: joel.code })).status).toBe(403);
+  const newest = await signIn(renewed.code);
+  await post('/partners/remove', { id: joel.id }, { headers: captain });
+  expect((await request('/me', { headers: newest })).status).toBe(401);
+  expect(await answer(post('/partners/remove', { id: joel.id }, { headers: captain }))).toEqual([404, { error: 'not-found' }]);
+  const saved = await runInDurableObject(env.CLUB.getByName('club'), async (_, state) => JSON.stringify([...await state.storage.list()]));
+  for (const secret of [renewed.code, renewed.code.replace('-', ''), newest.Authorization.slice(7)]) expect(saved).not.toContain(secret);
+});
+
+test('riders hear since when someone has stood still', async () => {
+  const { members: [, binu], phones: [captain, rider] } = await liveRide('Binu');
+  const send = async (change) => {
+    captain.clear();
+    rider.send({ type: 'position', position: { ...here, ...change }, ageMs: 0 });
+    await captain.until(() => captain.last('position'));
+    return captain.last('position').position;
+  };
+  const first = await send({});
+  await settle();
+  const wandered = await send({ latitude: here.latitude + 0.0003 });
+  expect(wandered.stillSince).toBe(first.stillSince);
+  expect(wandered.at).toBeGreaterThan(first.at);
+  const moved = await send({ latitude: here.latitude + 0.0008 });
+  expect(moved.stillSince).toBe(moved.at);
+  expect(JSON.stringify(captain.rider(binu.riderId) ?? {})).not.toContain('anchor');
 });

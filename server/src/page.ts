@@ -1,6 +1,7 @@
 import { appScheme, limits, type RidePreview } from '../../src/live/protocol.ts';
-import { color } from '../../src/theme.ts';
+import { palettes } from '../../src/palette.ts';
 
+const color = palettes.light;
 const androidPackage = 'com.bikeridegroup.app';
 
 export function joinPage(request: Request, ride: RidePreview | null, busy?: 'busy') {

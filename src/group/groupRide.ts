@@ -49,6 +49,8 @@ export type RiderState = {
   color?: string;
   captain?: boolean;
   status: Status | null;
+  /** Has stood still for a while, since this ride time. */
+  stoppedSince?: number;
   /** Ride time of the newest position. Older than now when the rider has no signal. */
   seenAt: number;
 };

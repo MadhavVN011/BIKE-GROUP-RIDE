@@ -1,7 +1,7 @@
 import { distanceBetween } from '../ride.ts';
-import { formatGap, type Coordinate, type Route, type Turn } from '../group/groupRide.ts';
+import { formatGap, gapPhrase, type Coordinate, type Route, type Turn } from '../group/groupRide.ts';
 import type { LiveAlert } from './liveView.ts';
-import type { PlanStop, RiderPosition } from './protocol.ts';
+import type { LiveRider, PlanStop, RiderPosition } from './protocol.ts';
 
 export type Match = {
   /** Meters along the route. */
@@ -94,7 +94,36 @@ export function createOffRouteDetector(offRoute = false) {
   };
 }
 
+/** Says each turn twice: early enough to get in lane, and just before it. */
+export function createTurnPrompts(farTurn: number | null = null, nearTurn: number | null = null) {
+  return {
+    memory: () => ({ farTurn, nearTurn }),
+
+    next(route: Route, distance: number, speedNow: number | null): string[] {
+      const turn = route.turns?.find(({ at }) => at > distance);
+      if (!turn) return [];
+      const left = turn.at - distance;
+      // About 500 and 80 meters at 60 km/h: the same time to react at any speed.
+      const speed = Math.max(0, speedNow ?? 0);
+      const near = Math.min(160, Math.max(40, speed * 5));
+      const far = Math.min(900, Math.max(300, speed * 30));
+      if (left <= near) {
+        const said = nearTurn === turn.at;
+        nearTurn = turn.at;
+        return said ? [] : [turn.text];
+      }
+      if (left > far || farTurn === turn.at || turn.kind === 'straight') return [];
+      farTurn = turn.at;
+      return [`In ${spokenDistance(left)}, ${lowerFirst(turn)}`];
+    },
+  };
+}
+
 const minute = 60_000;
+/** Longer than a red light or a railway crossing usually takes. */
+export const stoppedMs = 3 * minute;
+/** Riders this close together can see each other. */
+const together = 300;
 const behind = { alertAt: 3000, clearAt: 2000 };
 const noSignal = { alertAt: 3 * minute, clearAt: minute };
 const stopNear = 1000;
@@ -119,6 +148,7 @@ export type TrackedRider = {
   captain: boolean;
   sharing: boolean;
   position: RiderPosition | null;
+  status?: LiveRider['status'];
 };
 
 export type TrackInput = {
@@ -141,8 +171,9 @@ const stopNames: Record<PlanStop['kind'], string> = {
 export function createRideAlerts(saved?: AlertMemory) {
   const told = new Set(saved?.told);
   let distance = saved?.distance ?? null;
-  let farTurn = saved?.farTurn ?? null;
-  let nearTurn = saved?.nearTurn ?? null;
+  let prompts = createTurnPrompts(saved?.farTurn, saved?.nearTurn);
+  /** Where this phone was last. */
+  let here: Coordinate | null = null;
   let offRoute = saved?.offRoute ?? false;
   const detect = createOffRouteDetector(offRoute);
   let matcher: { route: Route; riders: ReturnType<typeof createRiderMatcher> } | undefined;
@@ -157,8 +188,7 @@ export function createRideAlerts(saved?: AlertMemory) {
       const sameStart = distanceBetween(matcher.route.points[0], route.points[0]) < sameStartMeters;
       known = sameStart ? matcher.riders.distances() : {};
       if (!sameStart) distance = null;
-      farTurn = null;
-      nearTurn = null;
+      prompts = createTurnPrompts();
     }
     matcher = { route, riders: createRiderMatcher(route, known) };
     return matcher.riders;
@@ -186,7 +216,7 @@ export function createRideAlerts(saved?: AlertMemory) {
     matchRider,
 
     memory: (): AlertMemory => ({
-      distance, riders: matcher?.riders.distances() ?? saved?.riders ?? {}, offRoute, told: [...told], farTurn, nearTurn,
+      distance, riders: matcher?.riders.distances() ?? saved?.riders ?? {}, offRoute, told: [...told], ...prompts.memory(),
     }),
 
     /** Returns banners to show, and turn directions that are only spoken. */
@@ -199,6 +229,7 @@ export function createRideAlerts(saved?: AlertMemory) {
 
       follow(route);
       if (fix) {
+        here = fix;
         const own = matchToRoute(route, fix, distance);
         distance = own.distance;
         const wasOff = offRoute;
@@ -220,21 +251,7 @@ export function createRideAlerts(saved?: AlertMemory) {
             }
           }
 
-          const turn = route.turns?.find(({ at }) => at > own.distance);
-          if (turn) {
-            const left = turn.at - distance;
-            // About 500 and 80 meters at 60 km/h: the same time to react at any speed.
-            const speed = Math.max(0, fix.speed ?? 0);
-            const near = Math.min(160, Math.max(40, speed * 5));
-            const far = Math.min(900, Math.max(300, speed * 30));
-            if (left <= near) {
-              if (nearTurn !== turn.at) directions.push(turn.text);
-              nearTurn = turn.at;
-            } else if (left <= far && farTurn !== turn.at && turn.kind !== 'straight') {
-              directions.push(`In ${spokenDistance(left)}, ${lowerFirst(turn)}`);
-              farTurn = turn.at;
-            }
-          }
+          directions.push(...prompts.next(route, distance, fix.speed));
         }
       }
 
@@ -251,19 +268,37 @@ export function createRideAlerts(saved?: AlertMemory) {
         return place.away < farFromRoute ? place.distance : null;
       };
       const captainAt = captain ? placeOf(captain) : null;
+      /** Someone who stands still without saying why. */
+      const checkStopped = (rider: TrackedRider, place: number | null) => {
+        const { position } = rider;
+        if (!rider.sharing || !position || age(rider) > minute) return;
+        const stillFor = position.at - position.stillSince;
+        const key = `stopped-${rider.id}`;
+        // The group already knows, also after they say they are riding on.
+        if (rider.status && stillFor >= stoppedMs) told.add(key);
+        const expected = place !== null && (
+          place < together || route.meters - place < together || stops.some((stop) => Math.abs(stop.distance - place) < together)
+        );
+        const near = here !== null && distanceBetween(here, position) < together;
+        if (once(key, stillFor >= stoppedMs && !expected && !near, stillFor < minute)) {
+          const gap = place !== null && distance !== null && !offRoute ? gapPhrase(place - distance) : place === null ? 'Off the route' : '';
+          add('stopped', rider.id, `${rider.name} has stopped`, gap);
+        }
+      };
 
       for (const rider of riders) {
         const yours = rider.id === yourId;
-        if (rider.captain || !(yours || you?.captain)) continue;
         const place = placeOf(rider);
+        if (!yours) checkStopped(rider, place);
+        if (rider.captain) continue;
         if (captain && captainAt !== null && place !== null) {
           const gap = captainAt - place;
           if (once(`behind-${rider.id}`, gap > behind.alertAt, gap < behind.clearAt)) {
             if (yours) add('behind', null, 'You are falling behind', `${captain.name} is ${formatGap(gap)} ahead`);
-            else add('behind', rider.id, `${rider.name} is falling behind`, `${formatGap(gap)} behind you`);
+            else add('behind', rider.id, `${rider.name} is falling behind`, `${formatGap(gap)} behind ${you?.captain ? 'you' : captain.name}`);
           }
         }
-        if (yours || !rider.sharing || !rider.position) continue;
+        if (yours || !you?.captain || !rider.sharing || !rider.position) continue;
         const quiet = age(rider);
         if (once(`no-signal-${rider.id}`, quiet > noSignal.alertAt, quiet < noSignal.clearAt)) {
           add('no-signal', rider.id, `No signal from ${rider.name}`, `Last seen ${Math.floor(quiet / minute)} minutes ago`);
@@ -274,10 +309,10 @@ export function createRideAlerts(saved?: AlertMemory) {
   };
 }
 
-function spokenDistance(meters: number) {
+export function spokenDistance(meters: number) {
   return `${Math.max(50, Math.round(meters / 50) * 50)} meters`;
 }
 
-function lowerFirst({ text }: Turn) {
+export function lowerFirst({ text }: Turn) {
   return text.charAt(0).toLowerCase() + text.slice(1);
 }

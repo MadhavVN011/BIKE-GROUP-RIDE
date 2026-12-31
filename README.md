@@ -18,6 +18,12 @@ Installing a newer build keeps saved rides and plans. The builds are signed with
 
 Builds made by Expo look for updates when the app opens, and use them the next time it opens. Screens, texts and logic can be updated this way. A new build is needed after adding a library, permission or map key, or changing the icon; an update made after such a change does not reach older builds.
 
+## Who can use the app
+
+With a ride server, the app opens only after signing in. The captain signs in with the code set on the server, then adds partners under About you, Partners. Each partner gets a code that works on one phone at a time.
+
+Turning a partner off closes the app on their phone and disconnects them from any ride; the server refuses them too. The captain can do this for everyone when ending a ride. Their recorded rides stay on their phone, and they can be let back in at any time. A phone without signal keeps working for up to a week after it last reached the server.
+
 ## Check changes
 
 With Node 22.13 or newer: `npm install`, then `npm test` and `npm run typecheck`.
@@ -26,5 +32,6 @@ With Node 22.13 or newer: `npm install`, then `npm test` and `npm run typecheck`
 
 - Recorded rides and saved plans stay on the phone.
 - Location goes to the ride server only during a live group ride, and only after the rider turns sharing on. The server keeps only each rider's latest position and, while a request to regroup is open, where the captain was when asking. Both are deleted when sharing stops or the ride ends.
+- When a rider leaves the route during a live group ride, the phone sends its position and direction to the route service below to get directions back.
 - Place searches go to [Photon](https://photon.komoot.io), routes come from the [Valhalla server run by FOSSGIS](https://valhalla.openstreetmap.de). Both are free public services without an account, so please use them lightly. Their data is © OpenStreetMap contributors.
 - Maps come from Google, which sees which parts of the map a phone loads. They need a connection: Google does not allow saving its maps for offline use. The route line, stops and recording work without one.

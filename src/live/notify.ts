@@ -5,12 +5,13 @@ import {
   setNotificationChannelAsync,
 } from 'expo-notifications';
 import * as Speech from 'expo-speech';
-import { loadProfile } from '../profile.ts';
+import { loadProfile, type Profile } from '../profile.ts';
 import { duckOthers, sounds } from './audio.ts';
 import { meetingTime } from '../plan/planText.ts';
 import type { LiveAlert } from './liveView.ts';
 import type { RidePlan } from './protocol.ts';
 import { reminderTime } from './reminder.ts';
+import { spokenText } from './spokenText.ts';
 
 let channels: Promise<unknown> | undefined;
 
@@ -86,12 +87,28 @@ export function clearNotifications() {
 /** Says it after anything already being said. Pass how long it stays useful when it is about where you are now. */
 export async function say(text: string, { urgent = false, usefulMs }: { urgent?: boolean; usefulMs?: number } = {}) {
   const before = usefulMs === undefined ? undefined : Date.now() + usefulMs;
-  if (!(await loadProfile()).spoken) return;
+  const profile = await loadProfile();
+  if (profile.spoken) speak(text, profile, { urgent, before });
+}
+
+/** Without checking whether the rider wants alerts spoken, for trying out a voice. */
+export function speak(
+  text: string, { voice, rate }: Pick<Profile, 'voice' | 'rate'>, { urgent, before }: { urgent?: boolean; before?: number } = {},
+) {
   let stopped = false;
+  const utter = (chosen: string | null) => new Promise<boolean>((resolve) => {
+    if (stopped) resolve(true);
+    else {
+      Speech.speak(spokenText(text), {
+        language: 'en', rate, voice: chosen ?? undefined,
+        onDone: () => resolve(true), onStopped: () => resolve(true), onError: () => resolve(false),
+      });
+    }
+  });
   sounds.add({
     urgent,
     before,
-    seconds: 5 + text.length / 8,
+    seconds: 5 + text.length / 8 / rate,
     stop() {
       stopped = true;
       void Speech.stop();
@@ -99,10 +116,8 @@ export async function say(text: string, { urgent = false, usefulMs }: { urgent?:
     async play() {
       const unduck = await duckOthers('listen').catch(() => () => {});
       try {
-        await new Promise<void>((resolve) => {
-          if (stopped) resolve();
-          else Speech.speak(text, { language: 'en', onDone: resolve, onStopped: resolve, onError: () => resolve() });
-        });
+        // A voice that was removed from the phone must not leave the rider without directions.
+        if (!await utter(voice) && voice) await utter(null);
       } finally {
         unduck();
       }

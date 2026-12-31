@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import type { LiveView } from '../live/liveView';
+import { addAlert, statusTitle } from '../live/alerts';
+import { sounds } from '../live/audio';
+import type { AlertKind, LiveAlert, LiveView } from '../live/liveView';
+import { say } from '../live/notify';
+import { createTurnPrompts } from '../live/track';
 import { demoRiderAt, demoRiders, startDistance, yourSpeed } from './demoRiders';
-import { newStatuses, type RiderState, type Route, type Status } from './groupRide';
-import { statuses } from './ui';
+import { gapPhrase, newStatuses, type RiderState, type Route, type Status } from './groupRide';
 
 const tickMs = 500;
 /** The demo runs faster than real time so stops and gaps show up within a minute. */
@@ -17,8 +20,10 @@ const nothing = () => {};
 /** Simulated riders on the chosen route. Nothing leaves the phone. */
 export function useDemoRide(route: Route): LiveView {
   const [state, setState] = useState(beginning);
-  const [alertId, setAlertId] = useState<string | null>(null);
+  const [alerts, setAlerts] = useState<LiveAlert[]>([]);
+  const prompts = useRef(createTurnPrompts());
   const previous = useRef<RiderState[]>([]);
+  const dismiss = (id: string) => setAlerts((shown) => shown.filter((other) => other.id !== id));
 
   useEffect(() => {
     const ticker = setInterval(() => {
@@ -33,23 +38,50 @@ export function useDemoRide(route: Route): LiveView {
   }, [route]);
 
   const riders = demoRiders.map((rider) => ({ ...demoRiderAt(rider, route, state.now), color: rider.color }));
-  // Read the rider live, so the alert goes away once they ride on.
-  const alert = riders.find(({ id, status }) => id === alertId && status) ?? null;
-  const alertKind = alert?.status?.kind;
+  const alert = alerts[0] ?? null;
+
+  function announce(rider: RiderState, kind: AlertKind, title: string, since: number) {
+    const urgent = kind === 'help';
+    const added = {
+      id: `${rider.id}-${kind}-${since}`, kind, riderId: rider.id, title, detail: gapPhrase(rider.distance - state.yours), urgent,
+    };
+    // A routine stop must not push aside a call for help nobody has answered yet.
+    setAlerts((shown) => addAlert(shown, added));
+    say(`${added.title}. ${added.detail}`, { urgent, usefulMs: urgent ? undefined : 8000 }).catch(() => {});
+  }
 
   useEffect(() => {
-    const [newest] = newStatuses(previous.current, riders);
+    const before = new Map(previous.current.map((rider) => [rider.id, rider]));
+    for (const rider of newStatuses(previous.current, riders)) {
+      announce(rider, rider.status!.kind, statusTitle[rider.status!.kind](rider.name), rider.status!.since);
+    }
+    for (const rider of riders) {
+      if (!rider.stoppedSince || rider.status || before.get(rider.id)?.stoppedSince === rider.stoppedSince) continue;
+      announce(rider, 'stopped', `${rider.name} has stopped`, rider.stoppedSince);
+    }
     previous.current = riders;
-    // A routine stop must not push aside a call for help nobody has answered yet.
-    if (newest && (alertKind !== 'help' || newest.status?.kind === 'help')) setAlertId(newest.id);
+    // The alert goes away once they ride on.
+    setAlerts((shown) => {
+      const open = shown.filter(({ riderId, kind }) => {
+        const rider = riders.find(({ id }) => id === riderId);
+        return kind === 'stopped' ? rider?.stoppedSince : rider?.status?.kind === kind;
+      });
+      return open.length === shown.length ? shown : open;
+    });
+    if (!state.status) {
+      for (const turn of prompts.current.next(route, state.yours, yourSpeed * demoPace)) say(turn, { usefulMs: 3000 }).catch(() => {});
+    }
   }, [state.now]);
+
+  // Nothing about the demo is worth hearing after it is closed.
+  useEffect(() => () => sounds.clear(), []);
 
   useEffect(() => {
     // A call for help stays until someone dismisses it.
-    if (!alertId || !alertKind || alertKind === 'help') return;
-    const timer = setTimeout(() => setAlertId(null), 6000);
+    if (!alert || alert.urgent) return;
+    const timer = setTimeout(() => dismiss(alert.id), 6000);
     return () => clearTimeout(timer);
-  }, [alertId, alertKind]);
+  }, [alert?.id]);
 
   return {
     demo: true,
@@ -61,15 +93,9 @@ export function useDemoRide(route: Route): LiveView {
     located: true,
     offRoute: false,
     sharing: false,
-    alert: alert?.status ? {
-      id: `${alert.id}-${alert.status.since}`,
-      kind: alert.status.kind,
-      riderId: alert.id,
-      title: statuses[alert.status.kind].label,
-      detail: alert.name,
-      urgent: alert.status.kind === 'help',
-    } : null,
-    dismissAlert: () => setAlertId(null),
+    detour: null,
+    alert,
+    dismissAlert: () => alert && dismiss(alert.id),
     statusSent: true,
     shareStatus: (kind) => setState((ride) => ({ ...ride, status: { kind, since: ride.now } })),
     clearStatus: () => setState((ride) => ({ ...ride, status: null })),

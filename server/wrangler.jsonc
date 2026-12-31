@@ -8,14 +8,19 @@
   // Request logs would contain ride codes.
   "observability": { "enabled": false },
   "durable_objects": {
-    "bindings": [{ "name": "RIDES", "class_name": "Ride" }]
+    "bindings": [
+      { "name": "RIDES", "class_name": "Ride" },
+      { "name": "CLUB", "class_name": "Club" }
+    ]
   },
   "exports": {
-    "Ride": { "type": "durable-object", "storage": "sqlite" }
+    "Ride": { "type": "durable-object", "storage": "sqlite" },
+    "Club": { "type": "durable-object", "storage": "sqlite" }
   },
   // Per IP address and minute. Friends on one Wi-Fi or mobile network can share an address.
   "ratelimits": [
     { "name": "CREATES", "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } },
-    { "name": "LOOKUPS", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } }
+    { "name": "LOOKUPS", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } },
+    { "name": "LOGINS", "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }
   ]
 }

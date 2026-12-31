@@ -1,12 +1,23 @@
 import { DurableObject } from 'cloudflare:workers';
+import { distanceBetween } from '../../src/ride.ts';
 import {
   closeCodes, limits, ping, pong,
   type ClientMessage, type ErrorCode, type LiveRider, type Membership, type NewRider, type RideEvent, type RidePhase,
   type Regroup, type RidePlan, type RidePreview, type RideSnapshot, type RiderPosition, type ServerMessage,
 } from '../../src/live/protocol.ts';
+import type { Club } from './club.ts';
+import { hashToken, newToken } from './tokens.ts';
 import { maximumInput, parseMessage, parseNewRide, parseNewRider } from './validate.ts';
 
-export type Env = { RIDES: DurableObjectNamespace<Ride>; CREATES: RateLimit; LOOKUPS: RateLimit };
+export type Env = {
+  RIDES: DurableObjectNamespace<Ride>;
+  CLUB: DurableObjectNamespace<Club>;
+  CREATES: RateLimit;
+  LOOKUPS: RateLimit;
+  LOGINS: RateLimit;
+  /** A secret. What the captain signs in with. */
+  CAPTAIN_CODE?: string;
+};
 
 const hourMs = 60 * 60 * 1000;
 const liveFor = 24 * hourMs;
@@ -16,7 +27,18 @@ const savePositionsEvery = 60_000;
 /** Not in closeCodes: this phone may connect again. */
 const replaced = 4010;
 
-type StoredRider = Omit<LiveRider, 'captain' | 'online'> & { tokenHash: ArrayBuffer };
+/** Moving less than this is standing still: GPS wanders, and riders push their motorcycles around at a stop. */
+const stillMeters = 60;
+
+type Anchor = { latitude: number; longitude: number };
+
+type StoredRider = Omit<LiveRider, 'captain' | 'online'> & {
+  tokenHash: ArrayBuffer;
+  /** Who signed in on this phone. */
+  member: string;
+  /** Where they have been since position.stillSince. */
+  anchor: Anchor | null;
+};
 
 type StoredRide = {
   code: string;
@@ -30,7 +52,7 @@ type StoredRide = {
 };
 
 /** Kept with a connection while this object sleeps, because saving every position would use up the free plan. */
-type Attachment = { riderId: string; position: RiderPosition | null };
+type Attachment = { riderId: string; position: RiderPosition | null; anchor: Anchor | null };
 
 type Unstamped<T> = T extends unknown ? Omit<T, 'now'> : never;
 type Unsigned<T> = T extends unknown ? Omit<T, 'id' | 'at' | 'riderId' | 'riderName'> : never;
@@ -56,17 +78,17 @@ export class Ride extends DurableObject<Env> {
     this.ride = ctx.storage.kv.get<StoredRide>('ride') ?? null;
     this.plan = ctx.storage.kv.get<RidePlan>('plan') ?? null;
     for (const socket of ctx.getWebSockets()) {
-      const { riderId, position } = socket.deserializeAttachment() as Attachment;
+      const { riderId, position, anchor } = socket.deserializeAttachment() as Attachment;
       const rider = this.ride?.riders.find(({ id }) => id === riderId);
-      if (rider?.sharing && position && position.at > (rider.position?.at ?? 0)) rider.position = position;
+      if (rider?.sharing && position && position.at > (rider.position?.at ?? 0)) Object.assign(rider, { position, anchor });
     }
   }
 
-  async create(code: string, body: string): Promise<Membership | ErrorCode | 'taken'> {
+  async create(code: string, body: string, member: string): Promise<Membership | ErrorCode | 'taken'> {
     const now = Date.now();
     const request = parseNewRide(body, now);
     if (!request) return 'bad-request';
-    const { rider, token } = await newRider(request.rider, now);
+    const { rider, token } = await newRider(request.rider, member, now);
     if (this.ride) return 'taken';
     this.ride = { code, phase: 'lobby', createdAt: now, startedAt: null, endedAt: null, regroup: null, riders: [rider] };
     this.savePlan(request.plan);
@@ -75,10 +97,10 @@ export class Ride extends DurableObject<Env> {
     return { code, riderId: rider.id, token };
   }
 
-  async join(body: string): Promise<Membership | ErrorCode> {
+  async join(body: string, member: string): Promise<Membership | ErrorCode> {
     const request = parseNewRider(body);
     if (!request) return 'bad-request';
-    const { rider, token } = await newRider(request, Date.now());
+    const { rider, token } = await newRider(request, member, Date.now());
     const ride = this.ride;
     if (!ride) return 'not-found';
     if (ride.phase === 'ended') return 'ended';
@@ -88,6 +110,13 @@ export class Ride extends DurableObject<Env> {
     this.sendRide();
     this.announce(rider, { kind: 'joined' });
     return { code: ride.code, riderId: rider.id, token };
+  }
+
+  /** Takes people out who may not use the app any more. */
+  async cutOff(members: string[]) {
+    for (const rider of this.ride?.riders.filter(({ member }) => members.includes(member)) ?? []) {
+      if (this.ride) await this.dropRider(this.ride, rider, 'cutOff');
+    }
   }
 
   preview(): RidePreview | null {
@@ -174,7 +203,9 @@ export class Ride extends DurableObject<Env> {
         const at = now - message.ageMs;
         if (ride.phase !== 'live' || !rider.sharing || at < (rider.position?.at ?? 0)) return null;
         const first = !rider.position;
-        rider.position = { ...message.position, at };
+        const stayed = rider.position && rider.anchor && distanceBetween(rider.anchor, message.position) < stillMeters;
+        if (!stayed) rider.anchor = { latitude: message.position.latitude, longitude: message.position.longitude };
+        rider.position = { ...message.position, at, stillSince: stayed ? rider.position!.stillSince : at };
         this.remember(socket, rider);
         if (first || now - this.savedAt >= savePositionsEvery) this.save();
         this.send(this.others(rider), { type: 'position', riderId: rider.id, position: rider.position });
@@ -184,6 +215,7 @@ export class Ride extends DurableObject<Env> {
         if (rider.sharing === message.on) return null;
         rider.sharing = message.on;
         rider.position = null;
+        rider.anchor = null;
         this.remember(socket, rider);
         // The place to regroup came from the captain's location, which is not shared any more.
         if (!message.on && rider === ride.riders[0] && ride.regroup?.place) this.setRegroup(ride, { ...ride.regroup, place: null });
@@ -263,7 +295,7 @@ export class Ride extends DurableObject<Env> {
     this.send(this.ctx.getWebSockets(), { type: 'regroup', regroup });
   }
 
-  private async dropRider(ride: StoredRide, rider: StoredRider, reason: 'left' | 'removed') {
+  private async dropRider(ride: StoredRide, rider: StoredRider, reason: 'left' | 'removed' | 'cutOff') {
     const sockets = this.ctx.getWebSockets(rider.id);
     // Whoever is captain next was not the one who asked, and may not know where that was.
     if (rider === ride.riders[0]) ride.regroup = null;
@@ -279,7 +311,7 @@ export class Ride extends DurableObject<Env> {
     ride.phase = 'ended';
     ride.endedAt = Date.now();
     ride.regroup = null;
-    for (const rider of ride.riders) Object.assign(rider, { sharing: false, status: null, position: null });
+    for (const rider of ride.riders) Object.assign(rider, { sharing: false, status: null, position: null, anchor: null });
     this.save();
     await this.setAlarm();
     this.sendRide();
@@ -323,8 +355,8 @@ export class Ride extends DurableObject<Env> {
     this.ctx.storage.kv.put('plan', plan);
   }
 
-  private remember(socket: WebSocket, { id, position }: StoredRider) {
-    socket.serializeAttachment({ riderId: id, position } satisfies Attachment);
+  private remember(socket: WebSocket, { id, position, anchor }: StoredRider) {
+    socket.serializeAttachment({ riderId: id, position, anchor } satisfies Attachment);
   }
 
   private expiresAt({ phase, createdAt, startedAt, endedAt }: StoredRide) {
@@ -345,7 +377,7 @@ export class Ride extends DurableObject<Env> {
     return this.ctx.getWebSockets().filter((socket) => this.ctx.getTags(socket)[0] !== id);
   }
 
-  private describe({ tokenHash, ...rider }: StoredRider): LiveRider {
+  private describe({ tokenHash, member, anchor, ...rider }: StoredRider): LiveRider {
     return { ...rider, captain: rider.id === this.ride?.riders[0].id, online: this.isOnline(rider.id) };
   }
 
@@ -379,14 +411,11 @@ export class Ride extends DurableObject<Env> {
   }
 }
 
-const hashToken = (token: string) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-
-async function newRider(rider: NewRider, now: number) {
-  const token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-    .replaceAll('+', '-').replaceAll('/', '_').replace('=', '');
+async function newRider(rider: NewRider, member: string, now: number) {
+  const token = newToken();
   const stored: StoredRider = {
-    ...rider, id: crypto.randomUUID(), joinedAt: now, sharing: false, status: null, position: null,
-    tokenHash: await hashToken(token),
+    ...rider, id: crypto.randomUUID(), joinedAt: now, sharing: false, status: null, position: null, anchor: null,
+    member, tokenHash: await hashToken(token),
   };
   return { rider: stored, token };
 }

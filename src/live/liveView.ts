@@ -1,11 +1,11 @@
 // What the live ride screen needs, whether the riders are real or simulated.
 import type { IconName } from '../group/ui.tsx';
-import type { RiderState, StatusKind } from '../group/groupRide.ts';
+import type { RiderState, Route, StatusKind } from '../group/groupRide.ts';
 import type { RegroupView } from './regroup.ts';
 
 export type AlertKind =
   | StatusKind | 'joined' | 'left' | 'message' | 'voice' | 'regroup' | 'plan'
-  | 'off-route' | 'back-on-route' | 'behind' | 'no-signal' | 'stop' | 'ended';
+  | 'off-route' | 'back-on-route' | 'behind' | 'stopped' | 'no-signal' | 'stop' | 'ended';
 
 export type LiveAlert = {
   id: string;
@@ -32,6 +32,8 @@ export type LiveView = {
   /** False until your own position is known well enough to show. */
   located: boolean;
   offRoute: boolean;
+  /** The way back to the route, once it is known. */
+  detour: { route: Route; /** Meters along it. */ distance: number } | null;
   alert: LiveAlert | null;
   dismissAlert: () => void;
   /** The group really has your current status. */
@@ -60,6 +62,7 @@ export const alertIcons: Record<Exclude<AlertKind, StatusKind>, IconName> = {
   'off-route': 'wrong-location',
   'back-on-route': 'check',
   behind: 'social-distance',
+  stopped: 'pause-circle-outline',
   'no-signal': 'signal-wifi-off',
   stop: 'place',
   ended: 'flag',

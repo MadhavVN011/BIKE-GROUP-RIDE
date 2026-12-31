@@ -6,6 +6,7 @@ import { boundsOf, regionOf, roadAheadPadding } from '../map/camera';
 import { MapLine } from '../map/MapLine';
 import { NightCover } from '../map/NightCover';
 import { DestinationPin } from '../map/DestinationPin';
+import type { MapOptions } from '../map/options';
 import { PlaceMarker } from '../map/PlaceMarker';
 import { mapStyle } from '../map/style';
 import { useRedraw } from '../map/useRedraw';
@@ -25,10 +26,12 @@ const ridingZoom = 14.6;
 const settleMs = 80;
 
 export function GroupMap({
-  route, camera, padding, stops = [], riders = [], you, now = 0, headingUp = false, tints = {}, pick, regroupAt, here, initialCenter, riding = false, recenter = 0,
+  route, detour, camera, padding, stops = [], riders = [], you, now = 0, headingUp = false, tints = {}, pick, regroupAt, here, initialCenter, riding = false, recenter = 0, options,
   onSelectRider, onPan, onLongPress,
 }: {
   route: Route | null;
+  /** This rider's own way back to the route. */
+  detour?: Route;
   camera: Camera;
   padding: EdgeInsets;
   stops?: Stop[];
@@ -49,6 +52,7 @@ export function GroupMap({
   riding?: boolean;
   /** Goes back to initialCenter whenever this changes. */
   recenter?: number;
+  options?: MapOptions;
   onSelectRider?: (id: string) => void;
   onPan?: () => void;
   onLongPress?: (coordinate: Coordinate) => void;
@@ -60,8 +64,10 @@ export function GroupMap({
   const [ready, setReady] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [height, setHeight] = useState(0);
+  const avatar = options?.avatar ?? 'navigation';
   const lastMoveAt = useRef(0);
   const lines = useMemo(() => route ? [route.points] : [], [route]);
+  const detourLines = useMemo(() => detour ? [detour.points] : [], [detour]);
   const [firstView] = useState(() => (
     route
       ? { initialRegion: regionOf(boundsOf(route.points)) }
@@ -134,6 +140,8 @@ export function GroupMap({
         style={StyleSheet.absoluteFill}
         mapPadding={mapPadding}
         customMapStyle={mapStyle(dark, riding)}
+        mapType={options?.satellite ? 'hybrid' : 'standard'}
+        showsTraffic={options?.traffic ?? false}
         rotateEnabled={false}
         pitchEnabled={false}
         showsCompass={false}
@@ -151,6 +159,7 @@ export function GroupMap({
         onLongPress={({ nativeEvent: { coordinate: { latitude, longitude } } }) => onLongPress?.({ latitude, longitude })}
       >
         {route && <MapLine edged lines={lines} />}
+        {detour && <MapLine edged detour lines={detourLines} />}
         {route && <DestinationPin coordinate={route.points[route.points.length - 1]} label={route.name} />}
         {route && stops.map((stop) => (
           <PlaceMarker key={`${stop.label} ${stop.distance}`} coordinate={positionAt(route, stop.distance)} label={stop.label} icon={stop.icon} />
@@ -169,8 +178,9 @@ export function GroupMap({
           />
         ))}
         {yourPlace && (
-          <Spot place={yourPlace} heading={yourPlace.heading}>
-            <View style={styles.you}><Icon name="navigation" size={30} tint={color.blue} /></View>
+          // Only the arrow points somewhere. A motorcycle lying on its side would look like an accident.
+          <Spot key={avatar} place={yourPlace} heading={avatar === 'navigation' ? yourPlace.heading : undefined}>
+            <View style={styles.you}><Icon name={avatar} size={30} tint={color.blue} /></View>
           </Spot>
         )}
       </MapView>

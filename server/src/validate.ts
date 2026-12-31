@@ -196,4 +196,16 @@ export const parseNewRide = (text: string, now: number) => read(text, (input) =>
 
 export const parseNewRider = (text: string) => read(text, (input) => toRider(object(input).rider));
 
+/** The name of a new partner. */
+export const parsePartner = (text: string) => read(text, (input) => string(object(input).name, 1, limits.name));
+
+export const parseCode = (text: string) => read(text, (input) => string(object(input).code, 1, 40));
+
+export const parseId = (text: string) => read(text, (input) => string(object(input).id, 1, longText));
+
+export const parseCutOff = (text: string) => read(text, (input) => {
+  const { id, on } = object(input);
+  return { id: id === null ? null : string(id, 1, longText), on: boolean(on) };
+});
+
 export const parseMessage = (text: string, now: number) => read(text, (input) => toMessage(input, now));

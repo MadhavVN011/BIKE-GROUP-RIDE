@@ -189,7 +189,7 @@ export function Lobby({
               key={rider.id}
               name={rider.id === you ? `${rider.name} (you)` : rider.name}
               detail={[
-                rider.captain && 'Ride captain',
+                rider.captain ? 'Captain' : 'Partner',
                 rider.online ? 'Ready' : 'App closed',
                 rider.sharing && 'Will share location',
               ].filter(Boolean).join(' · ')}

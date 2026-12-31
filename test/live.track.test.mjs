@@ -169,7 +169,7 @@ test('turns are announced early and late, later at lower speed', () => {
 
 const captain = { id: 'cap', name: 'Asha', captain: true, sharing: true };
 const joel = { id: 'joel', name: 'Joel', captain: false, sharing: true };
-const place = (distance, at) => ({ ...positionAt(lonavala, distance), speed: 15, accuracy: 6, at });
+const place = (distance, at, stillSince = at) => ({ ...positionAt(lonavala, distance), speed: 15, accuracy: 6, at, stillSince });
 
 test('a rider far behind is reported to the captain once, until they have caught up', () => {
   const me = { ...captain, id: 'me' };
@@ -179,14 +179,15 @@ test('a rider far behind is reported to the captain once, until they have caught
   assert.deepEqual(heard.map(({ title }) => title), ['Joel is falling behind', 'Joel is falling behind']);
 });
 
-test('the rider who fell behind hears it, and other riders do not', () => {
+test('everyone hears about a rider who fell behind, each in their own words', () => {
   const ahead = { ...captain, position: (distance, now) => place(distance + 3500, now) };
   const me = { ...joel, id: 'me' };
   const heard = ride(createRideAlerts(), lonavala, { from: 5000, to: 7000, speed: 20, riders: [ahead, me] });
   assert.deepEqual(heard.map(({ title }) => title), ['You are falling behind']);
   const near = { ...captain, position: (distance, now) => place(distance + 100, now) };
   const far = { ...joel, position: (distance, now) => place(distance - 4000, now) };
-  assert.deepEqual(ride(createRideAlerts(), lonavala, { from: 5000, to: 7000, speed: 20, riders: [near, me, far] }), []);
+  const others = ride(createRideAlerts(), lonavala, { from: 5000, to: 7000, speed: 20, riders: [near, me, far] });
+  assert.deepEqual(others.map(({ title, detail }) => [title, detail]), [['Joel is falling behind', '4.1 km behind Asha']]);
 });
 
 test('the captain hears about a rider without signal after three minutes, not about a growing gap', () => {
@@ -240,4 +241,23 @@ test('after a route change the next turn is announced even when it is at the sam
   }).directions;
   assert.deepEqual(hear(sketch([[0, 0], [2000, 0]], turn('Turn left')), start), ['Turn left']);
   assert.deepEqual(hear(sketch([[0, 0], [2001, 0]], turn('Turn left onto Fort Road')), start + 2000), ['Turn left onto Fort Road']);
+});
+
+/** Joel stands at 5 km from the first moment on, while this phone rides on from there. */
+const standing = (changes = {}) => ({ ...joel, position: (_, now) => place(5000, now, start), ...changes });
+
+test('everyone hears once that a rider has stopped, after three minutes', () => {
+  const others = [{ ...captain, position: (distance, now) => place(distance, now) }, { ...joel, id: 'me' }, standing({ name: 'Meera' })];
+  const heard = ride(createRideAlerts(), lonavala, { from: 5000, to: 7500, speed: 10, riders: others });
+  assert.deepEqual(heard.map(({ kind, title, detail }) => [kind, title, detail]), [['stopped', 'Meera has stopped', '1.8 km behind']]);
+});
+
+test('an expected stop is not reported: at a planned stop, with a status, or together with you', () => {
+  const listen = (riders, options) => ride(createRideAlerts(), lonavala, { from: 5000, to: 7500, speed: 10, riders, ...options }).filter(({ kind }) => kind === 'stopped');
+  const me = { ...captain, id: 'me' };
+  assert.deepEqual(listen([me, standing()], { stops: [{ id: 's', label: 'Tea', kind: 'food', distance: 5100 }] }), []);
+  assert.deepEqual(listen([me, standing({ status: { kind: 'fuel', since: start } })]), []);
+  assert.deepEqual(listen([me, standing()], { to: 5200, speed: 0.5 }), []);
+  assert.equal(listen([me, standing()]).length, 1);
+  assert.deepEqual(listen([me, { ...standing(), sharing: false }]), []);
 });

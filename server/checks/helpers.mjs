@@ -34,14 +34,27 @@ export function request(path, { address = newAddress(), headers, ...init } = {})
 export const post = (path, body, options) =>
   request(path, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), ...options });
 
-export async function create(plan = newPlan(), rider = newRider('Asha', { phone: '+91 98765 43210' })) {
-  const response = await post('/rides', { rider, plan });
+/** Headers of someone who has signed in. */
+export async function signIn(code = 'TEST-CAPT-CODE') {
+  const response = await post('/login', { code });
+  expect(response.status).toBe(201);
+  return { Authorization: `Bearer ${(await response.json()).token}` };
+}
+
+/** Adds a partner and signs them in. */
+export async function addPartner(name) {
+  const added = await (await post('/partners', { name }, { headers: await signIn() })).json();
+  return { ...added, headers: await signIn(added.code) };
+}
+
+export async function create(plan = newPlan(), rider = newRider('Asha', { phone: '+91 98765 43210' }), headers) {
+  const response = await post('/rides', { rider, plan }, { headers: headers ?? await signIn() });
   expect(response.status).toBe(201);
   return response.json();
 }
 
-export async function join(code, name) {
-  const response = await post(`/rides/${code}/riders`, { rider: newRider(name) });
+export async function join(code, name, headers) {
+  const response = await post(`/rides/${code}/riders`, { rider: newRider(name) }, { headers: headers ?? await signIn() });
   expect(response.status).toBe(201);
   return response.json();
 }

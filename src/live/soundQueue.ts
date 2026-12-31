@@ -52,6 +52,11 @@ export function createSoundQueue(now: () => number) {
       next();
     },
 
+    clear() {
+      waiting = [];
+      interrupt();
+    },
+
     /** Keeps the phone quiet while the rider talks. */
     hold() {
       held = true;

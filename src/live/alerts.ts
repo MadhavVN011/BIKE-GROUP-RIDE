@@ -3,7 +3,7 @@ import { formatGap } from '../group/groupRide.ts';
 import { meetingTime } from '../plan/planText.ts';
 import type { LiveRider, RideEvent, RidePlan, RideSnapshot, StatusKind } from './protocol.ts';
 
-const statusTitle: Record<StatusKind, (name: string) => string> = {
+export const statusTitle: Record<StatusKind, (name: string) => string> = {
   restroom: (name) => `${name} is taking a restroom break`,
   fuel: (name) => `${name} is refueling`,
   food: (name) => `${name} is stopping for food`,

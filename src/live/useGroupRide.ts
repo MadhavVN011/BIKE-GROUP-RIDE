@@ -6,7 +6,7 @@ import { announceFailure, dismissAlert, liveInfo, matchRider, session } from './
 import type { LiveView } from './liveView.ts';
 import type { LiveRider } from './protocol.ts';
 import { regroupView } from './regroup.ts';
-import { farFromRoute } from './track.ts';
+import { farFromRoute, stoppedMs } from './track.ts';
 
 /** The group ride this phone is in, for the join and lobby screens. Wait for restored before showing "no ride". */
 export function useSession() {
@@ -18,7 +18,7 @@ export function useSession() {
 /** Everything the live ride screen shows. */
 export function useLiveView(route: Route): LiveView {
   const state = useSyncExternalStore(session.subscribe, session.getState);
-  const { you: place, alerts, recent, regroup } = useSyncExternalStore(liveInfo.subscribe, liveInfo.get);
+  const { you: place, alerts, recent, regroup, detour } = useSyncExternalStore(liveInfo.subscribe, liveInfo.get);
   const [, setTick] = useState(0);
   const active = state.phase === 'none' ? null : state;
   const live = state.phase === 'live';
@@ -61,6 +61,7 @@ export function useLiveView(route: Route): LiveView {
       },
       offRoute: away > farFromRoute,
       seenAt: position.at / 1000,
+      stoppedSince: position.at - position.stillSince >= stoppedMs ? position.stillSince / 1000 : undefined,
     };
   }
 
@@ -102,6 +103,7 @@ export function useLiveView(route: Route): LiveView {
     connection: active?.connection ?? 'offline',
     located: place !== null,
     offRoute: place?.offRoute ?? false,
+    detour: place?.offRoute ? detour : null,
     alert: alerts[0] ?? null,
     dismissAlert: () => {
       if (alerts[0]) dismissAlert(alerts[0].id);

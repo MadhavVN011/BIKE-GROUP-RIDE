@@ -42,7 +42,10 @@ export type SessionEvent =
   | { type: 'refused'; message: string }
   | { type: 'over'; code: string; wasLive: boolean; notice: string | null };
 
-const errorText = {
+export const errorText = {
+  'signed-out': 'You are signed out. Open the app again to sign in.',
+  'cut-off': 'The captain has closed your access.',
+  'wrong-code': 'That code does not work. Check it, or ask the captain for a new one.',
   'bad-request': 'That did not work. Check what you entered and try again.',
   'not-allowed': 'You are not allowed to do that in this ride.',
   'not-found': 'No ride has this code. Check it and try again.',
@@ -68,6 +71,7 @@ const closeNotices: Record<number, string | null> = {
   [closeCodes.removed]: 'The captain removed you from the ride.',
   [closeCodes.ended]: 'The ride has ended.',
   [closeCodes.notAllowed]: 'You are no longer in this ride.',
+  [closeCodes.cutOff]: 'The captain has closed your access. Thanks for riding.',
 };
 
 const tickMs = 2000;
@@ -105,6 +109,8 @@ export type SessionDeps = {
   /** For the token, which lets anyone act as this rider. */
   secrets: Store;
   fetch: typeof fetch;
+  /** Shows the server who is asking. */
+  headers?: () => Record<string, string>;
   WebSocket: new (url: string, protocols: string[]) => Socket;
   now: () => number;
 };
@@ -120,7 +126,7 @@ type Goodbye = { code: string; token: string; type: 'leave' | 'end' };
  * This phone's part in one group ride. Lives outside React, and does not count on timers:
  * Android freezes them behind a locked screen, so every location delivery also moves it along.
  */
-export function createRideSession({ serverUrl, storage, secrets, fetch, WebSocket, now }: SessionDeps) {
+export function createRideSession({ serverUrl, storage, secrets, fetch, headers, WebSocket, now }: SessionDeps) {
   const server = serverUrl?.replace(/\/+$/, '');
   let state: SessionState = { phase: 'none', notice: null };
   let token = '';
@@ -181,7 +187,8 @@ export function createRideSession({ serverUrl, storage, secrets, fetch, WebSocke
     try {
       const response = await fetch(server + path, {
         signal: abort.signal,
-        ...body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+        headers: { ...headers?.(), ...body && { 'Content-Type': 'application/json' } },
+        ...body && { method: 'POST', body: JSON.stringify(body) },
       });
       const answer = await response.json().catch(() => null);
       if (response.ok && answer) return answer;

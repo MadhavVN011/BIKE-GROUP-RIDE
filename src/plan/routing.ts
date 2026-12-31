@@ -49,6 +49,23 @@ export async function findRoute({ places, avoidHighways, avoidTolls, signal }: R
   return buildRoute(places, legs);
 }
 
+/** Directions for one rider who left the route. Named after nothing, because they end somewhere along the road. */
+export async function findWayBack(from: Coordinate & { heading: number | null }, to: Coordinate): Promise<RouteData> {
+  await waitForTurn();
+  const legs = await requestLegs({
+    locations: [
+      // Knowing which way they ride avoids asking for a U-turn where going on is as good.
+      { lat: from.latitude, lon: from.longitude, ...from.heading !== null && { heading: Math.round(from.heading) % 360, heading_tolerance: 60 } },
+      { lat: to.latitude, lon: to.longitude },
+    ],
+    costing: 'motorcycle',
+    units: 'kilometers',
+  });
+  const place = { id: '', name: '', detail: '' };
+  const { route } = buildRoute([{ ...from, ...place }, { ...to, ...place }], legs);
+  return { ...route, turns: route.turns?.filter(({ kind }) => kind !== 'arrive') };
+}
+
 let nextRequestAt = 0;
 
 /** The service is free and shared: one request per second at most. */

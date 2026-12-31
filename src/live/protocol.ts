@@ -5,6 +5,8 @@ export type { RouteData, StatusKind };
 
 export const limits = {
   riders: 30,
+  /** Friends who can sign in, besides the captain. */
+  partners: 50,
   name: 40,
   phone: 20,
   message: 140,
@@ -46,6 +48,8 @@ export type RiderPosition = {
   accuracy: number;
   /** Server time in Unix milliseconds. */
   at: number;
+  /** Since when this rider has stayed in about the same place, in server time. */
+  stillSince: number;
 };
 
 export type LiveRider = NewRider & {
@@ -109,23 +113,36 @@ export type RidePreview = {
   riders: number;
 };
 
+/** The captain runs the app and decides who may use it. Everyone else is a partner. Not the same as the captain of one ride. */
+export type Access = { name: string; role: 'captain' | 'partner' };
+export type SignedIn = Access & { token: string };
+/** What the captain sees about a partner. seenAt is null until they sign in. */
+export type Partner = { id: string; name: string; seenAt: number | null; cutOff: boolean };
+
 export type Membership = { code: string; riderId: string; token: string };
 
-// HTTP, JSON bodies:
+// HTTP, JSON bodies. Everything except /login and /join needs the header "Authorization: Bearer <token from /login>":
+//   POST /login               { code }                             -> 201 SignedIn
+//   GET  /me                                                       -> 200 Access
+//   GET  /partners                                                 -> 200 { partners: Partner[] }   (these are for the captain)
+//   POST /partners            { name }                             -> 201 { id, code }
+//   POST /partners/cut-off    { id: string | null, on: boolean }   -> 200 { partners }   (null means everyone)
+//   POST /partners/code       { id }                               -> 201 { id, code }
+//   POST /partners/remove     { id }                               -> 200 { partners }
 //   POST /rides               { rider: NewRider, plan: RidePlan }  -> 201 Membership   (the caller is captain)
 //   GET  /rides/:code                                              -> 200 RidePreview
 //   POST /rides/:code/riders  { rider: NewRider }                  -> 201 Membership
 //   GET  /join/:code          a web page that opens the app
 //   GET  /rides/:code/live    WebSocket, subprotocols ['ride', token]; the server answers with 'ride'
 // Errors are { error: ErrorCode }.
-export type ErrorCode = 'bad-request' | 'not-found' | 'ended' | 'full' | 'not-allowed' | 'too-many-requests' | 'server-error';
+export type ErrorCode = 'signed-out' | 'cut-off' | 'wrong-code' | 'bad-request' | 'not-found' | 'ended' | 'full' | 'not-allowed' | 'too-many-requests' | 'server-error';
 export const errorStatus: Record<ErrorCode, number> = {
-  'bad-request': 400, 'not-allowed': 403, 'not-found': 404, full: 409, ended: 410, 'too-many-requests': 429, 'server-error': 500,
+  'signed-out': 401, 'cut-off': 403, 'wrong-code': 403, 'bad-request': 400, 'not-allowed': 403, 'not-found': 404, full: 409, ended: 410, 'too-many-requests': 429, 'server-error': 500,
 };
 
 export type ClientMessage =
   /** Ignored unless the ride is live and sharing is on. ageMs is how old the reading was when it was sent. */
-  | { type: 'position'; position: Omit<RiderPosition, 'at'>; ageMs: number }
+  | { type: 'position'; position: Omit<RiderPosition, 'at' | 'stillSince'>; ageMs: number }
   | { type: 'sharing'; on: boolean }
   /** null means riding again. */
   | { type: 'status'; status: StatusKind | null }
@@ -160,7 +177,7 @@ export const ping = 'ping';
 export const pong = 'pong';
 
 /** WebSocket close codes after which a phone must not reconnect. */
-export const closeCodes = { left: 4000, removed: 4001, ended: 4002, notAllowed: 4003 };
+export const closeCodes = { left: 4000, removed: 4001, ended: 4002, notAllowed: 4003, cutOff: 4004 };
 
 /** Easy to read out loud: no 0/O, 1/I/L. */
 export const codeAlphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';

@@ -3,6 +3,7 @@ import { openDatabaseAsync } from 'expo-sqlite';
 import Storage from 'expo-sqlite/kv-store';
 import * as TaskManager from 'expo-task-manager';
 import { connectOnce, locateRide, session } from './live/liveSession.ts';
+import { account, mayUseApp } from './live/account.ts';
 import { createRideRecorder } from './rideRecorder.ts';
 
 const taskName = 'record-ride';
@@ -57,7 +58,20 @@ session.onEvent((event) => {
   if (event.type === 'over' && event.wasLive) finishGroupRide().catch(() => {});
 });
 
-async function finishGroupRide() {
+// Someone who may not use the app any more must not be left with GPS running. The ride up to here is kept.
+account.subscribe(() => {
+  if (!mayUseApp()) finishGroupRide().catch(() => {});
+});
+
+let finishing = Promise.resolve();
+
+/** One at a time: a ride can end and access can close at the same moment. */
+function finishGroupRide() {
+  finishing = finishing.catch(() => {}).then(finishRecording);
+  return finishing;
+}
+
+async function finishRecording() {
   // If this fails, the next location finds nothing to record and turns GPS off.
   await stopTracking().catch(() => {});
   const { active } = await recorder.load();

@@ -1,28 +1,22 @@
 import { useEffect, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Pressable, Switch, Text, View } from 'react-native';
-import { chooseLook, chosenLook, type Look } from '../appearance';
+import { BackHandler, KeyboardAvoidingView, Pressable, Text, View } from 'react-native';
 import { limits } from '../live/protocol';
 import { riderColors, saveProfile, type Profile } from '../profile';
-import { themed, useColors } from '../theme';
-import { Avatar, Chip, Field, Pill, Problem, Sheet, SheetTitle, useText } from './ui';
+import { themed } from '../theme';
+import { Avatar, Field, Pill, Problem, Row, Sheet, SheetTitle, useText } from './ui';
+import { VoiceAndLook } from './VoiceAndLook';
 
-const looks: { look: Look; label: string }[] = [
-  { look: 'auto', label: 'Automatic' },
-  { look: 'light', label: 'Light' },
-  { look: 'dark', label: 'Dark' },
-];
-
-export function ProfileSheet({ profile, action = 'Save', onDone, onBack }: {
+export function ProfileSheet({ profile, action = 'Save', onPartners, onDone, onBack }: {
   profile: Profile;
   action?: string;
+  /** For the captain: opens the list of who may use the app. */
+  onPartners?: () => void;
   onDone: (profile: Profile) => void;
   onBack: () => void;
 }) {
   const styles = useStyles();
   const text = useText();
-  const color = useColors();
   const [draft, setDraft] = useState(profile);
-  const [look, setLook] = useState(chosenLook);
   const [problem, setProblem] = useState<string | null>(null);
   const name = draft.name.trim();
 
@@ -49,6 +43,7 @@ export function ProfileSheet({ profile, action = 'Save', onDone, onBack }: {
     <View style={styles.fill}>
     <Sheet style={styles.sheet} footer={<Pill primary grow label={action} disabled={!name} onPress={finish} />}>
       <SheetTitle title="About you" onBack={onBack} />
+      {onPartners && <Row icon="groups" title="Partners" detail="Who can use the app" onPress={onPartners} />}
       <View style={styles.fields}>
         <Field
           label="Your name"
@@ -83,36 +78,7 @@ export function ProfileSheet({ profile, action = 'Save', onDone, onBack }: {
           </Pressable>
         ))}
       </View>
-      <View style={styles.setting}>
-        <View style={styles.fill}>
-          <Text style={text.strong}>Speak turns and alerts</Text>
-          <Text style={text.body}>Useful with a helmet headset.</Text>
-        </View>
-        <Switch
-          accessibilityLabel="Speak turns and alerts"
-          value={draft.spoken}
-          onValueChange={(spoken) => setDraft({ ...draft, spoken })}
-          trackColor={{ true: color.blue, false: color.switchOff }}
-          thumbColor={color.white}
-        />
-      </View>
-      <View style={styles.looks}>
-        <Text style={text.strong}>Look</Text>
-        <Text style={text.body}>Automatic follows your phone’s dark mode.</Text>
-        <View style={styles.colors}>
-          {looks.map((option) => (
-            <Chip
-              key={option.look}
-              label={option.label}
-              chosen={option.look === look}
-              onPress={() => {
-                setLook(option.look);
-                chooseLook(option.look);
-              }}
-            />
-          ))}
-        </View>
-      </View>
+      <VoiceAndLook value={draft} onChange={(change) => setDraft((shown) => ({ ...shown, ...change }))} />
       <Problem>{problem}</Problem>
     </Sheet>
     </View>
@@ -123,10 +89,8 @@ export function ProfileSheet({ profile, action = 'Save', onDone, onBack }: {
 const useStyles = themed((color) => ({
   fill: { flex: 1 },
   sheet: { maxHeight: '96%' },
-  fields: { gap: 12 },
+  fields: { gap: 12, marginTop: 14 },
   colors: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 14 },
   color: { padding: 4, borderRadius: 28, borderWidth: 2, borderColor: 'transparent' },
   chosen: { borderColor: color.text },
-  looks: { marginTop: 18 },
-  setting: { flexDirection: 'row', alignItems: 'center', gap: 12 },
 }));

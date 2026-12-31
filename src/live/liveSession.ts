@@ -1,5 +1,4 @@
 import { AppState } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 import Storage from 'expo-sqlite/kv-store';
 import { gapPhrase, measureRoute, type Coordinate, type Route, type RouteData } from '../group/groupRide.ts';
 import {
@@ -9,26 +8,20 @@ import type { LiveAlert, RecentUpdate } from './liveView.ts';
 import { clearNotifications, notify, remindOfRide, say } from './notify.ts';
 import type { LiveRider, RidePlan } from './protocol.ts';
 import { followRegroup, type RegroupProgress } from './regroup.ts';
+import { account, mayUseApp, serverUrl, stores } from './account.ts';
+import { createDetours, type DetourMemory } from './detour.ts';
+import { findWayBack } from '../plan/routing.ts';
 import { createRideSession, type RiderFix } from './session.ts';
 import { createRideAlerts, farFromRoute, type AlertMemory } from './track.ts';
 import { cancelTalking, playClip } from './voice.ts';
 
-/** Null when the app was built without a ride server; only solo rides work then. */
-export const serverUrl = process.env.EXPO_PUBLIC_RIDE_SERVER || null;
+export { serverUrl };
 
 /** The group ride this phone is in. There is only one. */
 export const session = createRideSession({
   serverUrl,
-  storage: {
-    get: (key) => Storage.getItem(key),
-    set: (key, value) => Storage.setItem(key, value),
-    remove: (key) => Storage.removeItem(key),
-  },
-  secrets: {
-    get: (key) => SecureStore.getItemAsync(key),
-    set: (key, value) => SecureStore.setItemAsync(key, value),
-    remove: (key) => SecureStore.deleteItemAsync(key),
-  },
+  ...stores,
+  headers: account.headers,
   fetch,
   WebSocket: WebSocket as unknown as Parameters<typeof createRideSession>[0]['WebSocket'],
   now: Date.now,
@@ -53,6 +46,8 @@ export type LiveInfo = {
   recent: RecentUpdate[];
   /** For the last request to regroup this phone heard. */
   regroup: RegroupProgress | null;
+  /** The way back to the route, for a rider who left it. */
+  detour: { route: Route; distance: number } | null;
 };
 
 const memoryKey = 'live-ride-alerts';
@@ -61,8 +56,18 @@ const usableAccuracy = 100;
 const routineAlertMs = 6000;
 const recentKept = 20;
 
-let info: LiveInfo = { restored: false, you: null, alerts: [], recent: [], regroup: null };
+let info: LiveInfo = { restored: false, you: null, alerts: [], recent: [], regroup: null, detour: null };
 let rideAlerts = createRideAlerts();
+const detourDeps = {
+  find: findWayBack,
+  now: Date.now,
+  onFound(text: string) {
+    setInfo({ detour: detours.current });
+    saveMemory();
+    say(text, { usefulMs: 10_000 }).catch(() => {});
+  },
+};
+let detours = createDetours(detourDeps);
 let seenStatuses: SeenStatuses = {};
 /** To tell riders what changed, also when that happened while the app was closed. */
 let knownPlan: RidePlan | undefined;
@@ -111,7 +116,7 @@ export function announce(alert: LiveAlert) {
 
 type Memory = { code: string; track: AlertMemory; seenStatuses: SeenStatuses; urgent: LiveAlert[] }
   // Missing in what earlier versions of the app saved.
-  & Partial<Pick<LiveInfo, 'recent' | 'regroup'>>;
+  & Partial<Pick<LiveInfo, 'recent' | 'regroup'>> & { detour?: DetourMemory };
 
 // Android can restart this code every few seconds behind a locked screen. Without this, each restart
 // would repeat every alert.
@@ -126,6 +131,7 @@ function saveMemory() {
     urgent: info.alerts.filter(({ urgent }) => urgent),
     recent: info.recent,
     regroup: info.regroup,
+    detour: detours.memory(),
   };
   Storage.setItem(memoryKey, JSON.stringify(memory)).catch(() => {});
 }
@@ -140,6 +146,7 @@ export function restoreRide() {
     if (memory) {
       rideAlerts = createRideAlerts(memory.track);
       seenStatuses = memory.seenStatuses;
+      detours = createDetours(detourDeps, memory.detour);
       setInfo({ alerts: memory.urgent, recent: memory.recent ?? [], regroup: memory.regroup ?? null });
     }
     await session.restore();
@@ -152,11 +159,12 @@ export function restoreRide() {
 
 function forgetRide() {
   rideAlerts = createRideAlerts();
+  detours = createDetours(detourDeps);
   seenStatuses = {};
   knownPlan = undefined;
   route = undefined;
   checkedRiders = undefined;
-  setInfo({ you: null, alerts: [], recent: [], regroup: null });
+  setInfo({ you: null, alerts: [], recent: [], regroup: null, detour: null });
   Storage.removeItem(memoryKey).catch(() => {});
 }
 
@@ -232,6 +240,8 @@ function keepReminder() {
 session.onEvent((event) => {
   const state = session.getState();
   if (event.type === 'over') {
+    // The captain may have closed this phone's access along with the ride.
+    void account.check();
     forgetRide();
     clearNotifications();
     void cancelTalking();
@@ -295,6 +305,14 @@ function followRoute(fix: RiderFix) {
       saveMemory();
     }
   }
+  directions.push(...detours.follow({
+    fix: { ...fix, heading: moving ? fix.heading : null },
+    route: routeOf(ride.plan.route).measured,
+    progress: rideAlerts.distance,
+    offRoute: rideAlerts.offRoute,
+    stops: ride.plan.stops,
+  }));
+  if (detours.current || info.detour) setInfo({ detour: detours.current });
   for (const alert of alerts) announce(alert);
   for (const direction of directions) say(direction, { usefulMs: 5000 }).catch(() => {});
   if (alerts.length > 0 || directions.length > 0 || Math.abs((rideAlerts.distance ?? 0) - savedDistance) > 250) saveMemory();
@@ -303,6 +321,7 @@ function followRoute(fix: RiderFix) {
 /** Takes a location delivery, oldest first. Resolves to whether a live group ride still needs them. */
 export async function locateRide(fixes: RiderFix[]) {
   await restoreRide();
+  account.tick();
   const newest = fixes.at(-1);
   if (newest) session.locate(newest);
   fixes.forEach(followRoute);
@@ -323,5 +342,13 @@ AppState.addEventListener('change', (state) => {
   clearNotifications();
   session.wake();
 });
+
+/** Someone who may not use the app is not in a ride either. */
+function leaveWhenLocked() {
+  // Not inside the change itself, which has to finish first.
+  if (!mayUseApp() && session.getState().phase !== 'none') setTimeout(() => !mayUseApp() && session.leave(), 0);
+}
+session.subscribe(leaveWhenLocked);
+account.subscribe(leaveWhenLocked);
 
 void restoreRide();
