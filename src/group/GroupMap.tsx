@@ -19,7 +19,7 @@ export type Stop = { distance: number; label: string; icon: IconName };
 export type Camera = 'route' | 'follow' | 'group' | 'free' | { riderId: string };
 
 const india: Coordinate = { latitude: 21, longitude: 78 };
-const ridingZoom = 14.2;
+const ridingZoom = 14.6;
 /** New padding reaches the map after a camera move from the same moment, and stops that move. So let it go first. */
 const settleMs = 80;
 
@@ -102,7 +102,7 @@ export function GroupMap({
 
   useEffect(() => {
     if (!ready || !focus) return;
-    // Take as long as the last position took to arrive, so the map glides instead of stopping between positions.
+    // Glide, but rest before the next position arrives: Google's map loads its details while the camera is still.
     const sinceLastMove = Date.now() - lastMoveAt.current;
     lastMoveAt.current = Date.now();
     const { latitude, longitude, heading } = focus;
@@ -110,7 +110,7 @@ export function GroupMap({
       center: { latitude, longitude },
       zoom: ridingZoom,
       heading: roadAhead ? heading : 0,
-    }, { duration: Math.min(1200, Math.max(400, sinceLastMove)) }), settleMs);
+    }, { duration: Math.min(700, Math.max(300, sinceLastMove * 0.5)) }), settleMs);
     return () => clearTimeout(move);
   }, [camera, focus?.heading, focus?.latitude, focus?.longitude, mapPadding, ready, roadAhead]);
 

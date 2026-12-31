@@ -51,7 +51,7 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
     if (!ready || !recording || !following || !latest) return;
     // Keeps the zoom the rider chose, except when the map first finds them.
     const move = setTimeout(() => {
-      map.current?.animateCamera({ center: placeOf(latest), ...!closedIn.current && { zoom: closeUp } }, { duration: 1000 });
+      map.current?.animateCamera({ center: placeOf(latest), ...!closedIn.current && { zoom: closeUp } }, { duration: 600 });
       closedIn.current = true;
     }, settleMs);
     return () => clearTimeout(move);
