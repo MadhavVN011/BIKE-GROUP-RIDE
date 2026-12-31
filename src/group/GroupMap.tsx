@@ -18,6 +18,8 @@ export type Camera = 'route' | 'follow' | 'group' | 'free' | { riderId: string }
 
 const india: Coordinate = { latitude: 21, longitude: 78 };
 const ridingZoom = 14.2;
+/** New padding reaches the map after a camera move from the same moment, and stops that move. So let it go first. */
+const settleMs = 80;
 
 export function GroupMap({
   route, camera, padding, stops = [], riders = [], you, now = 0, headingUp = false, tints = {}, pick, regroupAt, here, initialCenter,
@@ -84,9 +86,12 @@ export function GroupMap({
         animated: true,
       });
     };
-    fit();
+    const first = setTimeout(fit, settleMs);
     const keepInView = camera === 'group' ? setInterval(fit, 4000) : undefined;
-    return () => clearInterval(keepInView);
+    return () => {
+      clearTimeout(first);
+      clearInterval(keepInView);
+    };
   }, [camera, padding.bottom, padding.top, ready, route, visibleHeight]);
 
   useEffect(() => {
@@ -94,17 +99,21 @@ export function GroupMap({
     // Take as long as the last position took to arrive, so the map glides instead of stopping between positions.
     const sinceLastMove = Date.now() - lastMoveAt.current;
     lastMoveAt.current = Date.now();
-    map.current?.animateCamera({
-      center: { latitude: focus.latitude, longitude: focus.longitude },
+    const { latitude, longitude, heading } = focus;
+    const move = setTimeout(() => map.current?.animateCamera({
+      center: { latitude, longitude },
       zoom: ridingZoom,
-      heading: roadAhead ? focus.heading : 0,
-    }, { duration: Math.min(1200, Math.max(400, sinceLastMove)) });
+      heading: roadAhead ? heading : 0,
+    }, { duration: Math.min(1200, Math.max(400, sinceLastMove)) }), settleMs);
+    return () => clearTimeout(move);
   }, [camera, focus?.heading, focus?.latitude, focus?.longitude, mapPadding, ready, roadAhead]);
 
   const startKnown = initialCenter !== undefined;
   useEffect(() => {
-    if (ready && initialCenter && !route) map.current?.animateCamera({ center: initialCenter, zoom: 12 }, { duration: 0 });
-  }, [ready, startKnown]);
+    if (!ready || !initialCenter || route) return;
+    const move = setTimeout(() => map.current?.animateCamera({ center: initialCenter, zoom: 12 }), settleMs);
+    return () => clearTimeout(move);
+  }, [ready, startKnown, route === null]);
 
   return (
     <View style={StyleSheet.absoluteFill} onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}>
@@ -236,12 +245,14 @@ function RiderPin({ place, name, label: { kind, title, age }, tint = color.muted
           )}
         </View>
         <View style={styles.labels}>
-          <Text allowFontScaling={false} numberOfLines={1} style={[
-            styles.label, (status || kind === 'off-route') && styles.statusLabel, urgent && styles.urgentLabel, lost && styles.lostLabel,
-          ]}>
-            {title}
-          </Text>
-          {age !== '' && <Text allowFontScaling={false} numberOfLines={1} style={styles.age}>{age}</Text>}
+          <View style={styles.labelBox}>
+            <Text allowFontScaling={false} numberOfLines={1} style={[
+              styles.label, (status || kind === 'off-route') && styles.statusLabel, urgent && styles.urgentLabel, lost && styles.lostLabel,
+            ]}>
+              {title}
+            </Text>
+            {age !== '' && <Text allowFontScaling={false} numberOfLines={1} style={styles.age}>{age}</Text>}
+          </View>
         </View>
       </View>
     </Marker>
@@ -254,7 +265,6 @@ const pinWidth = 40;
 /** The icon has this much empty space under its tip. */
 const pinGap = 4;
 const pinSize = 44;
-const halo = { textShadowColor: color.white, textShadowRadius: 4, textShadowOffset: { width: 0, height: 0 } };
 
 const styles = StyleSheet.create({
   pick: { width: pinSize, height: pinSize },
@@ -312,10 +322,12 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   urgentBadge: { backgroundColor: color.red },
-  labels: { flex: 1, height: 38, justifyContent: 'center' },
-  label: { color: color.text, fontSize: 14, fontWeight: '600', ...halo },
+  labels: { flex: 1, height: 38, justifyContent: 'center', alignItems: 'flex-start' },
+  // Google's map has names and icons everywhere, which made plain text hard to read.
+  labelBox: { maxWidth: '100%', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, backgroundColor: 'rgba(255, 255, 255, 0.92)' },
+  label: { color: color.text, fontSize: 14, fontWeight: '600' },
   statusLabel: { color: color.statusText },
   urgentLabel: { color: color.red },
   lostLabel: { color: color.muted },
-  age: { color: color.text, fontSize: 12, ...halo },
+  age: { color: color.text, fontSize: 12 },
 });
