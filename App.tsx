@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
 import Storage from 'expo-sqlite/kv-store';
 import { StatusBar } from 'expo-status-bar';
@@ -284,11 +284,7 @@ function Home() {
   }
   // A ride that is still recording always opens first, for example after the app was closed.
   if (soloOpen || recorder.current || recorder.review) {
-    return (
-      <SafeAreaView style={styles.solo}>
-        <SoloRide recorder={recorder} upcoming={upcoming} onBack={() => setSoloOpen(false)} />
-      </SafeAreaView>
-    );
+    return <SoloRide recorder={recorder} upcoming={upcoming} onBack={() => setSoloOpen(false)} />;
   }
   if (demo) return <DemoRide plan={demo} onEnd={() => setDemo(null)} />;
   return (
@@ -425,6 +421,5 @@ function Waiting({ message, onLeave }: { message: string | null; onLeave?: () =>
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.background },
-  solo: { flex: 1, backgroundColor: color.background },
   waiting: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
 });

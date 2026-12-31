@@ -7,11 +7,12 @@ export const color = {
   tile: '#E3ECEF',
   blue: '#1A6FE3',
   paleBlue: '#E8F0FE',
-  green: '#0F7540',
+  green: '#10713E',
   success: '#1E8E4E',
   yellow: '#FBBC04',
   statusText: '#8A5A00',
   red: '#D92D20',
+  pin: '#EA2A1F',
   warning: '#9A4B00',
   white: '#FFFFFF',
 };

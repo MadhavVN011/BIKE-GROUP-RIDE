@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type SetStateAction } from 'react';
 import {
-  ActivityIndicator, Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import { color } from '../theme';
 import { formatDuration, measureRoute, positionAt, type Coordinate, type RouteData } from './groupRide';
 import { GroupMap } from './GroupMap';
 import { MeetTime } from './MeetTime';
+import { findNearby, nearbyPlaces } from './nearby';
 import { openUrl } from './openUrl';
 import sampleRoutes from './routes.json';
 import { Chip, Field, Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, stopKinds, text } from './ui';
@@ -67,6 +68,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
   const [notice, setNotice] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedPlan[]>([]);
   const [sheetHeight, setSheetHeight] = useState(300);
+  const [recenter, setRecenter] = useState(0);
   const measured = useMemo(() => route && measureRoute(route), [route]);
   // A fuel or food stop is wanted along the way, not near where the ride is being planned.
   const middle = useMemo(() => measured && positionAt(measured, measured.meters / 2), [measured]);
@@ -366,13 +368,29 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
           route={measured}
           camera="route"
           stops={mapStops}
-          padding={{ top: top + 80, right: 0, bottom: sheetHeight, left: 0 }}
+          padding={{ top: top + 120, right: 0, bottom: sheetHeight, left: 0 }}
           here={here.place}
           initialCenter={here.place ?? undefined}
+          recenter={recenter}
           pick={measured ? null : destination}
           onLongPress={(coordinate) => void longPress(coordinate)}
         />
 
+        {!measured && !typing && !searching && (
+          <View style={[styles.locate, { bottom: sheetHeight + 16 }]}>
+            <RoundButton
+              raised
+              size={54}
+              icon="my-location"
+              label="Show where you are"
+              tint={color.blue}
+              onPress={async () => {
+                if (await here.locate()) setRecenter((count) => count + 1);
+                else setTrouble('Your location is not available. Allow location in your phone settings.');
+              }}
+            />
+          </View>
+        )}
         {step !== 'create' && (
           <View style={[styles.search, { top: top + 10 }]}>
             <View style={styles.searchBox}>
@@ -399,6 +417,27 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
                 <RoundButton icon="account-circle" label="About you" style={styles.plain} onPress={() => mode.changing || mode.onProfile()} />
               )}
             </View>
+            {!typing && !searching && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.nearby}
+                contentContainerStyle={styles.nearbyChips}
+              >
+                {nearbyPlaces.map((place) => (
+                  <Pressable
+                    key={place.query}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${place.title} nearby, in Google Maps`}
+                    onPress={() => findNearby(place)}
+                    style={({ pressed }) => [styles.nearbyChip, pressed && styles.pressed]}
+                  >
+                    <Icon name={place.icon} size={18} />
+                    <Text style={styles.nearbyLabel}>{place.short}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )}
           </View>
         )}
 
@@ -721,6 +760,7 @@ function withTimeout<T>(work: Promise<T>, milliseconds: number) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.tile },
+  locate: { position: 'absolute', right: 14 },
   fill: { flex: 1 },
   centered: { textAlign: 'center' },
   plain: { borderWidth: 0, backgroundColor: 'transparent' },
@@ -735,6 +775,21 @@ const styles = StyleSheet.create({
     boxShadow: '0 1px 6px rgba(0, 0, 0, 0.25)',
   },
   searchInput: { flex: 1, borderWidth: 0, backgroundColor: 'transparent', paddingLeft: 20, fontSize: 18 },
+  // Scrolls under the edges of the screen, like in Google Maps.
+  nearby: { marginHorizontal: -14, marginTop: 4 },
+  nearbyChips: { paddingHorizontal: 14, paddingVertical: 6, gap: 8 },
+  nearbyChip: {
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: color.white,
+    boxShadow: '0 1px 4px rgba(0, 0, 0, 0.22)',
+  },
+  nearbyLabel: { color: color.text, fontSize: 14, fontWeight: '500' },
+  pressed: { opacity: 0.65 },
   results: { maxHeight: '80%' },
   waiting: { marginVertical: 16 },
   tallSheet: { maxHeight: '88%' },

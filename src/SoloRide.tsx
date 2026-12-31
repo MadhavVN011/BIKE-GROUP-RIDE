@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { recorder as rideStore } from './backgroundLocation';
 import type { Upcoming } from './group/PlanRide';
-import { Pill, RoundButton, Row } from './group/ui';
+import { Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, text } from './group/ui';
 import { rideToGpx } from './plan/gpx';
 import { shareGpx } from './plan/planFiles';
 import { formatDistance, formatElapsed, formatSpeed, isStandingStill, rideStats, type Ride } from './ride';
@@ -22,9 +23,11 @@ export function SoloRide({ recorder, upcoming, onBack }: {
   upcoming: Upcoming | null;
   onBack: () => void;
 }) {
-  const ride = recorder.review ?? recorder.current;
   const reviewing = recorder.review !== null;
   const recording = recorder.current !== null;
+  const { top, bottom } = useSafeAreaInsets();
+  const [sheetHeight, setSheetHeight] = useState(240);
+  const [bannerHeight, setBannerHeight] = useState(84);
   const here = useRoughPlace(!reviewing && !recorder.current?.points.length, recorder.tracking);
 
   useEffect(() => {
@@ -38,97 +41,80 @@ export function SoloRide({ recorder, upcoming, onBack }: {
     return () => listener.remove();
   }, [recording, reviewing]);
 
-  return (
-    <View style={styles.app}>
-      <View style={styles.header}>
-        {!ride && <RoundButton icon="arrow-back" label="Back" onPress={onBack} />}
-        <Text accessibilityRole="header" style={styles.brand}>{reviewing ? 'Your ride' : 'Solo ride'}</Text>
-        {ride && !reviewing && (
-          <RecordingStatus ride={ride} status={recorder.status} />
-        )}
-      </View>
-      <ScrollView
-        key={reviewing ? 'review' : ride ? 'recording' : 'home'}
-        keyboardShouldPersistTaps="handled"
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-      >
-        {upcoming && !reviewing && (
-          <Row icon="event" title={upcoming.name} detail={upcoming.detail} onPress={upcoming.onOpen} />
-        )}
-        {recorder.loading && <ActivityIndicator color={color.blue} accessibilityLabel="Loading rides" />}
-        {recorder.message && (
-          <Text accessibilityLiveRegion="polite" style={styles.message}>{recorder.message}</Text>
-        )}
-        {recorder.review ? (
+  if (recorder.review) {
+    return (
+      <SafeAreaView style={styles.page}>
+        <View style={styles.header}>
+          <RoundButton icon="arrow-back" label="Back" style={styles.plain} onPress={recorder.closeReview} />
+          <Text accessibilityRole="header" style={text.title}>Your ride</Text>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.fill} contentContainerStyle={styles.content}>
+          <Problem>{recorder.message}</Problem>
           <RideReview key={recorder.review.id} ride={recorder.review} recorder={recorder} />
-        ) : recorder.current && (
-          <>
-            <View style={styles.heading}>
-              <Text accessibilityRole="header" style={styles.title}>{recorder.current.name ?? 'Your ride'}</Text>
-              <Text style={styles.muted}>{rideDate.format(recorder.current.startedAt)}</Text>
-            </View>
-            <RideMap key={recorder.current.id} points={recorder.current.points} here={here} recording />
-            {recorder.tracking && recorder.current.points.length === 0 && (
-              <Text style={styles.muted}>Your route starts once GPS is accurate. Under open sky that is usually quick; indoors it may not happen.</Text>
-            )}
-            <RecordingMetrics ride={recorder.current} />
-            <Text style={styles.muted}>
-              {recorder.tracking
-                ? 'You can lock your phone. Recording continues until you finish the ride.'
-                : 'Your route is not being recorded.'}
-            </Text>
-          </>
-        )}
-        {!ride && recorder.ready && (
-          <>
-            <RideMap here={here} recording />
-            <View style={styles.intro}>
-              <Text style={styles.description}>Record your route, distance, and time. Rides are saved on this phone.</Text>
-              <Action label="Start ride" disabled={recorder.busy} onPress={recorder.recordRide} />
-            </View>
-            {recorder.savedRides.length > 0 && (
-              <View style={styles.history}>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>Saved rides</Text>
-                {recorder.savedRides.map((saved) => (
-                  <Pressable
-                    key={saved.id}
-                    accessibilityRole="button"
-                    disabled={recorder.busy}
-                    onPress={() => void recorder.reviewRide(saved.id)}
-                    style={({ pressed }) => [styles.savedRide, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.savedName}>{saved.name ?? rideDate.format(saved.startedAt)}</Text>
-                    <Text style={styles.muted}>
-                      {saved.name && `${rideDate.format(saved.startedAt)} · `}
-                      {formatDistance(saved.distanceMeters)} · {formatElapsed(saved.startedAt, saved.endedAt ?? saved.startedAt)}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-          </>
-        )}
-        {!recorder.ready && !recorder.loading && <Action label="Try again" onPress={recorder.loadLocalRides} />}
-      </ScrollView>
-      {ride && (
-        <View style={styles.footer}>
-          {reviewing ? (
-            <Action label="Done" onPress={recorder.closeReview} />
-          ) : (
-            <>
-              {!recorder.tracking && (
-                <Action label="Resume recording" disabled={recorder.busy} onPress={recorder.recordRide} />
-              )}
-              <Action
-                label={recorder.busy ? 'Please wait' : 'Finish ride'}
-                secondary={!recorder.tracking}
-                disabled={recorder.busy}
-                onPress={recorder.endRide}
-              />
-            </>
+        </ScrollView>
+        <View style={styles.footer}><Pill primary grow label="Done" onPress={recorder.closeReview} /></View>
+      </SafeAreaView>
+    );
+  }
+
+  const { current } = recorder;
+  return (
+    <View style={styles.screen}>
+      <RideMap
+        key={current?.id ?? 'before'}
+        points={current?.points}
+        here={here}
+        recording
+        padding={{ top: top + (current ? bannerHeight + 16 : 64), bottom: sheetHeight }}
+      />
+      {current ? (
+        <View style={[styles.top, { top: top + 8 }]}>
+          <RecordingBanner ride={current} recorder={recorder} onHeight={setBannerHeight} />
+          {upcoming && (
+            <View style={styles.card}><Row icon="event" title={upcoming.name} detail={upcoming.detail} onPress={upcoming.onOpen} /></View>
           )}
         </View>
+      ) : (
+        <View style={[styles.top, { top: top + 8 }]}><RoundButton raised icon="arrow-back" label="Back" onPress={onBack} /></View>
+      )}
+      {current ? (
+        <View style={[styles.bar, { paddingBottom: bottom + 12 }]} onLayout={({ nativeEvent }) => setSheetHeight(nativeEvent.layout.height)}>
+          <Problem>{recorder.message}</Problem>
+          <View style={styles.row}>
+            <RecordingTimes ride={current} />
+            {!recorder.tracking && <Pill label="Resume" disabled={recorder.busy} onPress={() => void recorder.recordRide()} />}
+            <Pill primary label={recorder.busy ? 'Wait…' : 'Finish'} disabled={recorder.busy} onPress={() => void recorder.endRide()} />
+          </View>
+        </View>
+      ) : (
+        <Sheet
+          style={styles.startSheet}
+          onHeight={setSheetHeight}
+          footer={recorder.ready
+            ? <Pill primary grow icon="navigation" label="Start ride" disabled={recorder.busy} onPress={() => void recorder.recordRide()} />
+            : !recorder.loading && <Pill primary grow label="Try again" onPress={() => void recorder.loadLocalRides()} />}
+        >
+          <SheetTitle title="Solo ride" />
+          <Text style={text.body}>Records your route, distance and time, also with the phone locked. Rides stay on this phone.</Text>
+          <Problem>{recorder.message}</Problem>
+          {recorder.loading && <ActivityIndicator color={color.blue} accessibilityLabel="Loading rides" />}
+          {upcoming && <Row icon="event" title={upcoming.name} detail={upcoming.detail} onPress={upcoming.onOpen} />}
+          {recorder.ready && recorder.savedRides.map((saved) => (
+            <Row
+              key={saved.id}
+              icon="two-wheeler"
+              title={saved.name ?? rideDate.format(saved.startedAt)}
+              detail={[
+                saved.name && rideDate.format(saved.startedAt),
+                formatDistance(saved.distanceMeters),
+                formatElapsed(saved.startedAt, saved.endedAt ?? saved.startedAt),
+              ].filter(Boolean).join(' · ')}
+              onPress={() => {
+                if (!recorder.busy) void recorder.reviewRide(saved.id);
+              }}
+            />
+          ))}
+        </Sheet>
       )}
     </View>
   );
@@ -143,22 +129,42 @@ function useClock() {
   return now;
 }
 
-function RecordingStatus({ ride, status }: { ride: Ride; status: string }) {
+function RecordingBanner({ ride, recorder, onHeight }: {
+  ride: Ride;
+  recorder: ReturnType<typeof useRideRecorder>;
+  onHeight: (height: number) => void;
+}) {
   const now = useClock();
-  const paused = status === 'Recording' && isStandingStill(ride.points, now);
+  const recording = recorder.status === 'Recording';
+  const [title, detail] = !recorder.tracking ? ['Recording stopped', 'Your route is not being recorded']
+    : !recording || ride.points.length === 0 ? ['Finding your exact place', 'Your route starts once GPS is accurate, usually under open sky']
+      : isStandingStill(ride.points, now) ? ['Paused', 'Carries on when you move']
+        : [ride.name ?? 'Recording your ride', 'You can lock your phone'];
+  const good = recorder.tracking && recording && ride.points.length > 0;
   return (
-    <Text accessibilityLiveRegion="polite" style={[styles.status, paused && styles.paused]}>{paused ? 'Paused' : status}</Text>
+    <View
+      accessibilityLiveRegion="polite"
+      onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}
+      style={[styles.banner, !good && styles.warning]}
+    >
+      <Icon name={good ? 'two-wheeler' : recorder.tracking ? 'gps-not-fixed' : 'gps-off'} size={32} tint={good ? color.white : color.text} />
+      <View style={styles.fill}>
+        <Text numberOfLines={2} style={[styles.bannerTitle, !good && styles.dark]}>{title}</Text>
+        <Text style={[styles.bannerText, !good && styles.dark]}>{detail}</Text>
+      </View>
+    </View>
   );
 }
 
-function RecordingMetrics({ ride }: { ride: Ride }) {
+function RecordingTimes({ ride }: { ride: Ride }) {
   const now = useClock();
   const { movingMs } = useMemo(() => rideStats(ride), [ride]);
   return (
-    <View style={styles.metrics}>
-      <Metric label="Distance" value={formatDistance(ride.distanceMeters)} />
-      <Metric label="Moving time" value={formatElapsed(0, movingMs)} />
-      <Metric label="Elapsed time" value={formatElapsed(ride.startedAt, now)} />
+    <View style={styles.fill}>
+      <Text style={styles.distance}>{formatDistance(ride.distanceMeters)}</Text>
+      <Text accessibilityLabel={`${formatElapsed(ride.startedAt, now)} in total, ${formatElapsed(0, movingMs)} moving`} style={text.body}>
+        {formatElapsed(ride.startedAt, now)} · {formatElapsed(0, movingMs)} moving
+      </Text>
     </View>
   );
 }
@@ -264,58 +270,44 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Action({
-  label,
-  disabled = false,
-  secondary = false,
-  onPress,
-}: {
-  label: string;
-  disabled?: boolean;
-  secondary?: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.action,
-        secondary && styles.secondaryAction,
-        (pressed || disabled) && styles.pressed,
-      ]}
-    >
-      <Text style={[styles.actionLabel, secondary && styles.secondaryLabel]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: color.background, alignSelf: 'center', width: '100%', maxWidth: 560 },
-  header: {
-    paddingHorizontal: 22,
-    paddingVertical: 16,
+  page: { flex: 1, backgroundColor: color.background },
+  screen: { flex: 1, backgroundColor: color.tile },
+  fill: { flex: 1 },
+  plain: { borderWidth: 0, backgroundColor: 'transparent' },
+  header: { paddingHorizontal: 8, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  top: { position: 'absolute', left: 8, right: 8, gap: 8 },
+  banner: {
+    minHeight: 84,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: color.border,
+    gap: 14,
+    backgroundColor: color.green,
+    boxShadow: '0 2px 8px rgba(0, 0, 0, 0.25)',
   },
-  brand: { color: color.text, fontSize: 19, fontWeight: '700' },
-  status: { marginLeft: 'auto', color: color.green, fontSize: 14, fontWeight: '700' },
-  paused: { color: color.statusText },
-  scroll: { flex: 1 },
-  content: { padding: 22, gap: 18 },
-  intro: {
-    gap: 16,
-    backgroundColor: color.field,
-    borderColor: color.border,
-    borderWidth: 1,
-    padding: 22,
-    borderRadius: 20,
+  warning: { backgroundColor: color.yellow },
+  bannerTitle: { color: color.white, fontSize: 22, fontWeight: '500' },
+  bannerText: { color: color.white, fontSize: 15, marginTop: 2 },
+  dark: { color: color.text },
+  card: { paddingHorizontal: 12, borderRadius: 14, overflow: 'hidden', backgroundColor: color.white },
+  bar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingTop: 14,
+    paddingHorizontal: 18,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    backgroundColor: color.background,
+    boxShadow: '0 -2px 10px rgba(0, 0, 0, 0.18)',
   },
+  distance: { color: color.green, fontSize: 21, fontWeight: '500' },
+  startSheet: { maxHeight: '52%' },
+  content: { paddingHorizontal: 18, paddingBottom: 18, gap: 18 },
   heading: { gap: 5 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   nameInput: {
@@ -328,19 +320,7 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   title: { color: color.text, fontSize: 26, fontWeight: '600' },
-  description: { color: color.muted, fontSize: 16, lineHeight: 24 },
   muted: { color: color.muted, fontSize: 14, lineHeight: 20 },
-  message: { color: color.warning, lineHeight: 21 },
-  history: { gap: 11 },
-  sectionTitle: { color: color.text, fontSize: 19, fontWeight: '700' },
-  savedRide: {
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 13,
-    backgroundColor: color.field,
-    gap: 4,
-  },
-  savedName: { color: color.text, fontSize: 15, fontWeight: '700' },
   mapPlaceholder: {
     minHeight: 160,
     justifyContent: 'center',
@@ -353,26 +333,7 @@ const styles = StyleSheet.create({
   },
   placeholderText: { color: color.muted, textAlign: 'center' },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  metric: {
-    flex: 1,
-    minWidth: 125,
-    padding: 14,
-    borderRadius: 14,
-    gap: 7,
-    backgroundColor: color.field,
-  },
-  metricValue: { color: color.text, fontSize: 26, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  footer: { paddingHorizontal: 22, paddingTop: 10, paddingBottom: 12, gap: 8 },
-  action: {
-    backgroundColor: color.blue,
-    borderRadius: 26,
-    minHeight: 52,
-    padding: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  actionLabel: { color: color.white, fontSize: 16, fontWeight: '500', textAlign: 'center' },
-  secondaryAction: { backgroundColor: color.field, borderColor: color.border, borderWidth: 1 },
-  secondaryLabel: { color: color.text },
-  pressed: { opacity: 0.65 },
+  metric: { flex: 1, minWidth: 125, padding: 14, borderRadius: 14, gap: 7, backgroundColor: color.field },
+  metricValue: { color: color.text, fontSize: 24, fontWeight: '500', fontVariant: ['tabular-nums'] },
+  footer: { flexDirection: 'row', paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12 },
 });

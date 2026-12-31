@@ -4,7 +4,9 @@ import MapView, { Marker } from 'react-native-maps';
 import type { EdgeInsets } from 'react-native-safe-area-context';
 import { boundsOf, regionOf, roadAheadPadding } from '../map/camera';
 import { MapLine } from '../map/MapLine';
+import { DestinationPin } from '../map/DestinationPin';
 import { PlaceMarker } from '../map/PlaceMarker';
+import { mapStyle, ridingStyle } from '../map/style';
 import { useRedraw } from '../map/useRedraw';
 import { color } from '../theme';
 import {
@@ -22,7 +24,7 @@ const ridingZoom = 14.2;
 const settleMs = 80;
 
 export function GroupMap({
-  route, camera, padding, stops = [], riders = [], you, now = 0, headingUp = false, tints = {}, pick, regroupAt, here, initialCenter,
+  route, camera, padding, stops = [], riders = [], you, now = 0, headingUp = false, tints = {}, pick, regroupAt, here, initialCenter, riding = false, recenter = 0,
   onSelectRider, onPan, onLongPress,
 }: {
   route: Route | null;
@@ -42,6 +44,10 @@ export function GroupMap({
   here?: Coordinate | null;
   /** Where to start when there is no route. The map goes there once, as soon as it is known. */
   initialCenter?: Coordinate;
+  /** Leaves out shops and other places that only distract on the road. */
+  riding?: boolean;
+  /** Goes back to initialCenter whenever this changes. */
+  recenter?: number;
   onSelectRider?: (id: string) => void;
   onPan?: () => void;
   onLongPress?: (coordinate: Coordinate) => void;
@@ -113,7 +119,7 @@ export function GroupMap({
     if (!ready || !initialCenter || route) return;
     const move = setTimeout(() => map.current?.animateCamera({ center: initialCenter, zoom: 12 }), settleMs);
     return () => clearTimeout(move);
-  }, [ready, startKnown, route === null]);
+  }, [ready, recenter, startKnown, route === null]);
 
   return (
     <View style={StyleSheet.absoluteFill} onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}>
@@ -122,6 +128,7 @@ export function GroupMap({
         {...firstView}
         style={StyleSheet.absoluteFill}
         mapPadding={mapPadding}
+        customMapStyle={riding ? ridingStyle : mapStyle}
         rotateEnabled={false}
         pitchEnabled={false}
         showsCompass={false}
@@ -136,18 +143,12 @@ export function GroupMap({
         onLongPress={({ nativeEvent: { coordinate: { latitude, longitude } } }) => onLongPress?.({ latitude, longitude })}
       >
         {route && <MapLine edged lines={lines} />}
-        {route && (
-          <PlaceMarker coordinate={route.points[route.points.length - 1]} label={route.name} icon="flag" fill={color.red} tint={color.white} />
-        )}
+        {route && <DestinationPin coordinate={route.points[route.points.length - 1]} label={route.name} />}
         {route && stops.map((stop) => (
           <PlaceMarker key={`${stop.label} ${stop.distance}`} coordinate={positionAt(route, stop.distance)} label={stop.label} icon={stop.icon} />
         ))}
         {regroupAt && <PlaceMarker coordinate={regroupAt} label="Regroup" icon="groups" fill={color.blue} tint={color.white} />}
-        {pick && (
-          <Spot place={pick} anchor={{ x: 0.5, y: 1 - pinGap / pinSize }}>
-            <View style={styles.pick}><Icon name="place" size={pinSize} tint={color.red} /></View>
-          </Spot>
-        )}
+        {pick && <DestinationPin coordinate={pick} />}
         {here && !you && <Spot place={here}><View style={styles.here} /></Spot>}
         {shown.map(({ rider, place }) => (
           <RiderPin
@@ -192,9 +193,8 @@ function pinLabel(rider: RiderState, you: RiderState | undefined, now: number): 
 }
 
 /** Something that never changes its looks and cannot be tapped. With a heading it turns with the map. */
-function Spot({ place, anchor = { x: 0.5, y: 0.5 }, heading, children }: {
+function Spot({ place, heading, children }: {
   place: Coordinate;
-  anchor?: { x: number; y: number };
   heading?: number;
   children: ReactElement;
 }) {
@@ -202,7 +202,7 @@ function Spot({ place, anchor = { x: 0.5, y: 0.5 }, heading, children }: {
   return (
     <Marker
       coordinate={{ latitude: place.latitude, longitude: place.longitude }}
-      anchor={anchor}
+      anchor={{ x: 0.5, y: 0.5 }}
       flat={heading !== undefined}
       rotation={heading ?? 0}
       tappable={false}
@@ -262,12 +262,9 @@ function RiderPin({ place, name, label: { kind, title, age }, tint = color.muted
 const markerWidth = 160;
 const markerHeight = 48;
 const pinWidth = 40;
-/** The icon has this much empty space under its tip. */
-const pinGap = 4;
-const pinSize = 44;
+const halo = { textShadowColor: color.white, textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } };
 
 const styles = StyleSheet.create({
-  pick: { width: pinSize, height: pinSize },
   here: {
     width: 20,
     height: 20,
@@ -323,11 +320,10 @@ const styles = StyleSheet.create({
   },
   urgentBadge: { backgroundColor: color.red },
   labels: { flex: 1, height: 38, justifyContent: 'center', alignItems: 'flex-start' },
-  // Google's map has names and icons everywhere, which made plain text hard to read.
-  labelBox: { maxWidth: '100%', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, backgroundColor: 'rgba(255, 255, 255, 0.92)' },
-  label: { color: color.text, fontSize: 14, fontWeight: '600' },
+  labelBox: { maxWidth: '100%', paddingHorizontal: 4, borderRadius: 8, backgroundColor: 'rgba(255, 255, 255, 0.55)' },
+  label: { color: color.text, fontSize: 14, fontWeight: '600', ...halo },
   statusLabel: { color: color.statusText },
   urgentLabel: { color: color.red },
   lostLabel: { color: color.muted },
-  age: { color: color.text, fontSize: 12 },
+  age: { color: color.text, fontSize: 12, ...halo },
 });

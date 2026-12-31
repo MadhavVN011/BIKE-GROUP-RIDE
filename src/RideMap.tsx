@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import MapView, { Circle, Marker } from 'react-native-maps';
 import type { Coordinate } from './group/groupRide';
+import { Pill } from './group/ui';
 import { boundsOf, regionOf } from './map/camera';
 import { MapLine } from './map/MapLine';
 import { PlaceMarker } from './map/PlaceMarker';
+import { DestinationPin } from './map/DestinationPin';
+import { mapStyle, ridingStyle } from './map/style';
 import { useRedraw } from './map/useRedraw';
 import { formatElapsed, maximumAccuracyMeters, routeSegments, type RideStop, type TrackPoint } from './ride';
 import { color } from './theme';
@@ -15,14 +18,18 @@ const blockSize = 300;
 const india: Coordinate = { latitude: 21, longitude: 78 };
 const closeUp = 16;
 const noPoints: TrackPoint[] = [];
+/** New padding stops a camera move from the same moment, so let it reach the map first. */
+const settleMs = 80;
 
-export function RideMap({ points = noPoints, stops = [], recording = false, here = null }: {
+export function RideMap({ points = noPoints, stops = [], recording = false, here = null, padding }: {
   points?: TrackPoint[];
   stops?: RideStop[];
   /** Follows you. Also for the map before a ride starts. */
   recording?: boolean;
   /** Where the phone roughly is, shown until there is a recorded point. */
   here?: RoughPlace | null;
+  /** What covers the map. With this it fills the screen instead of being a picture on a page. */
+  padding?: { top: number; bottom: number };
 }) {
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
@@ -43,16 +50,23 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
   useEffect(() => {
     if (!ready || !recording || !following || !latest) return;
     // Keeps the zoom the rider chose, except when the map first finds them.
-    map.current?.animateCamera({ center: placeOf(latest), ...!closedIn.current && { zoom: closeUp } }, { duration: 1000 });
-    closedIn.current = true;
-  }, [following, latest?.latitude, latest?.longitude, ready, recording]);
+    const move = setTimeout(() => {
+      map.current?.animateCamera({ center: placeOf(latest), ...!closedIn.current && { zoom: closeUp } }, { duration: 1000 });
+      closedIn.current = true;
+    }, settleMs);
+    return () => clearTimeout(move);
+  }, [following, latest?.latitude, latest?.longitude, padding?.bottom, padding?.top, ready, recording]);
+  const mapPadding = useMemo(() => ({ top: padding?.top ?? 0, right: 0, bottom: padding?.bottom ?? 0, left: 0 }), [padding?.bottom, padding?.top]);
 
   return (
-    <View accessibilityLabel={points.length > 0 ? 'Recorded ride route' : 'Map around you'} style={styles.frame}>
+    <View accessibilityLabel={points.length > 0 ? 'Recorded ride route' : 'Map around you'} style={padding ? StyleSheet.absoluteFill : styles.frame}>
       <MapView
         ref={map}
         {...firstView}
         style={StyleSheet.absoluteFill}
+        mapPadding={mapPadding}
+        customMapStyle={padding ? ridingStyle : mapStyle}
+        showsCompass={false}
         rotateEnabled={false}
         pitchEnabled={false}
         toolbarEnabled={false}
@@ -75,13 +89,13 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
           <Circle center={placeOf(here)} radius={here.accuracy ?? 0} strokeWidth={1} strokeColor="rgba(26, 111, 227, 0.4)" fillColor="rgba(26, 111, 227, 0.12)" />
         )}
         {recording ? latest && <LatestPlace place={latest} /> : last && (
-          <PlaceMarker coordinate={last} label="Finish" icon="flag" fill={color.red} tint={color.white} />
+          <DestinationPin coordinate={last} label="Finish" />
         )}
       </MapView>
       {recording && !following && latest && (
-        <Pressable accessibilityRole="button" onPress={() => setFollowing(true)} style={styles.recenter}>
-          <Text style={styles.recenterText}>Re-center</Text>
-        </Pressable>
+        <View style={[styles.recenter, { bottom: (padding?.bottom ?? 0) + 16 }]}>
+          <Pill icon="navigation" label="Re-center" onPress={() => setFollowing(true)} />
+        </View>
       )}
     </View>
   );
@@ -123,13 +137,6 @@ const styles = StyleSheet.create({
   },
   recenter: {
     position: 'absolute',
-    right: 12,
-    top: 12,
-    minHeight: 44,
-    justifyContent: 'center',
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    backgroundColor: color.white,
+    left: 14,
   },
-  recenterText: { color: color.blue, fontWeight: '700' },
 });

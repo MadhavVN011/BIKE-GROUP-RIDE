@@ -10,7 +10,9 @@ import {
   formatAge, formatDuration, formatGap, gapPhrase, guidanceAt, hasLostSignal, inRoadOrder, nextTurn, positionAt,
   type Coordinate, type RiderState, type Route, type StatusKind, type Turn,
 } from './groupRide';
+import { Compass } from './Compass';
 import { GroupMap, type Camera, type Stop } from './GroupMap';
+import { findNearby, nearbyPlaces } from './nearby';
 import { openUrl } from './openUrl';
 import {
   Avatar, Chip, Icon, Pill, RoundButton, Row, Sheet, StatusTile, statuses, text, type IconName,
@@ -45,11 +47,12 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
   const { top, bottom } = useSafeAreaInsets();
   const [camera, setCamera] = useState<Camera>('follow');
   const [headingUp, setHeadingUp] = useState(false);
-  const [panel, setPanel] = useState<'update' | 'riders' | null>(null);
+  const [panel, setPanel] = useState<'update' | 'riders' | 'nearby' | null>(null);
   const [barHeight, setBarHeight] = useState(96);
   const [bannerHeight, setBannerHeight] = useState(84);
   const [note, setNote] = useState<string | null>(null);
-  const belowBanner = top + bannerHeight + 28;
+  const [talking, setTalking] = useState(false);
+  const belowBanner = top + bannerHeight + 24;
   const selectedId = typeof camera === 'object' ? camera.riderId : null;
   const selected = ride.riders.find(({ id, hidden }) => id === selectedId && !hidden);
   const selectedLost = selected !== undefined && hasLostSignal(selected, ride.now);
@@ -153,10 +156,11 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
   const detail = gap && !ride.demo && alert && alert.kind in statuses ? null : alert?.detail || null;
   const upcoming = stops.filter(({ distance }) => distance > ride.you.distance);
   const needsPlace = !ride.demo && !ride.sharing && ride.you.status?.kind === 'help';
-  const strip = note
+  const strip = (talking ? 'Talking… let go to send' : null)
+    ?? note
     ?? (!ride.demo && ride.connection !== 'online' ? 'No connection. Showing where riders were last seen.' : null)
     ?? (!ride.located ? 'Waiting for GPS…' : null)
-    ?? (!ride.sharing && !ride.demo ? 'Your location is not shared' : null);
+    ?? (ride.demo ? 'Demo: these riders are not real' : !ride.sharing ? 'Your location is not shared' : null);
 
   return (
     <View style={styles.screen}>
@@ -169,6 +173,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
         riders={ride.riders}
         you={ride.located ? ride.you : undefined}
         now={ride.now}
+        riding
         headingUp={headingUp}
         tints={tints}
         regroupAt={regrouping?.isStop ? null : regrouping?.place}
@@ -179,12 +184,10 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
       {alert && !urgent && alert.kind in statuses && <View pointerEvents="none" style={styles.scrim} />}
 
       <View style={[styles.side, { top: belowBanner }]}>
-        <RoundButton raised icon="zoom-out-map" label="Show the whole group" onPress={() => setCamera('group')} />
-        <RoundButton
-          raised
-          icon="explore"
+        <RoundButton raised size={46} icon="search" label="Find a place nearby" onPress={() => setPanel('nearby')} />
+        <Compass
+          rotation={headingUp && camera === 'follow' ? -(ride.you.position?.heading ?? positionAt(route, ride.you.distance).heading) : 0}
           label={headingUp ? 'Point the map north' : 'Turn the map with you'}
-          tint={headingUp ? color.blue : color.red}
           onPress={() => {
             setHeadingUp(!headingUp);
             setCamera('follow');
@@ -208,11 +211,6 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
               onPress={() => setPanel('update')}
             />
           </View>
-          {talk && (
-            <View style={[styles.talkPlace, { bottom: barHeight + 104 }]}>
-              <TalkButton talk={talk} onProblem={setNote} />
-            </View>
-          )}
           <View
             style={[styles.bar, { paddingBottom: bottom + 12 }]}
             onLayout={({ nativeEvent }) => setBarHeight(nativeEvent.layout.height)}
@@ -302,7 +300,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
         <View
           accessibilityLiveRegion="assertive"
           onLayout={measureBanner}
-          style={[styles.banner, styles.alert, urgent && styles.urgent, { top: top + 8 }]}
+          style={[styles.banner, styles.besideMic, styles.alert, urgent && styles.urgent, { top: top + 8 }]}
         >
           <Pressable
             accessibilityRole="button"
@@ -324,18 +322,19 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
                 {gap && <Text style={[styles.tag, !urgent && styles.darkTag]}>{gap}</Text>}
               </View>
             </View>
-            {about && <Avatar name={about.name} tint={tints[about.id]} size={48} />}
+            {about && <Avatar name={about.name} tint={tints[about.id]} size={36} />}
           </Pressable>
           <RoundButton
             icon="close"
             label="Dismiss alert"
+            size={44}
             tint={urgent ? color.white : color.text}
             style={styles.plain}
             onPress={ride.dismissAlert}
           />
         </View>
       ) : (
-        <View onLayout={measureBanner} style={[styles.banner, { top: top + 8 }]}>
+        <View onLayout={measureBanner} style={[styles.banner, styles.besideMic, { top: top + 8 }]}>
           {turn && !arrived && !ride.offRoute && <Icon name={turn.meters < 1000 ? turnIcons[turn.kind] : 'straight'} size={40} tint={color.white} />}
           <View style={styles.fill}>
             <Text numberOfLines={2} style={styles.bannerTitle}>
@@ -355,8 +354,39 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
               </View>
             )}
           </View>
-          {ride.demo && <View style={styles.demo}><Text style={styles.demoText}>DEMO</Text></View>}
         </View>
+      )}
+
+      {/* One button for both kinds of banner, so an alert that comes in does not cut off what is being said. */}
+      <View style={[styles.mic, { top: top + 8 + (bannerHeight - micSize) / 2 }]}>
+        {talk ? <TalkButton talk={talk} talking={talking} onTalking={setTalking} onProblem={setNote} /> : (
+          <RoundButton
+            size={micSize}
+            icon="mic"
+            label="Hold to talk"
+            tint={color.blue}
+            style={styles.plainWhite}
+            onPress={() => setNote('In a real ride, hold this to talk to everyone')}
+          />
+        )}
+      </View>
+
+      {panel === 'nearby' && (
+        <Sheet>
+          <PanelTitle title="Find nearby" onClose={closePanels} />
+          {nearbyPlaces.map((place) => (
+            <Row
+              key={place.query}
+              icon={place.icon}
+              title={place.title}
+              onPress={() => {
+                setPanel(null);
+                findNearby(place);
+              }}
+            />
+          ))}
+          <Text style={[text.body, styles.label]}>Opens Google Maps. Your ride carries on here.</Text>
+        </Sheet>
       )}
 
       {panel === 'update' && (
@@ -395,6 +425,14 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
       {panel === 'riders' && (
         <Sheet>
           <PanelTitle title="Ride Together" onClose={closePanels} />
+          <Row
+            icon="zoom-out-map"
+            title="See everyone on the map"
+            onPress={() => {
+              setPanel(null);
+              setCamera('group');
+            }}
+          />
           {inRoadOrder([ride.you, ...ride.riders]).map((rider, index, all) => (
             <View key={rider.id} style={styles.rider}>
               <View style={styles.chain}>
@@ -533,8 +571,12 @@ const turnIcons: Record<Turn['kind'], IconName> = {
 };
 
 /** Hold to talk. Holding works better than two taps with gloves on, because letting go always stops it. */
-function TalkButton({ talk, onProblem }: { talk: Talk; onProblem: (message: string) => void }) {
-  const [talking, setTalking] = useState(false);
+function TalkButton({ talk, talking, onTalking, onProblem }: {
+  talk: Talk;
+  talking: boolean;
+  onTalking: (talking: boolean) => void;
+  onProblem: (message: string) => void;
+}) {
   // The ride can end, or an alert can open, while the button is held. Then nothing reports the release.
   useEffect(() => talk.cancel, []);
   return (
@@ -542,20 +584,20 @@ function TalkButton({ talk, onProblem }: { talk: Talk; onProblem: (message: stri
       accessibilityRole="button"
       accessibilityLabel={talking ? 'Talking. Let go to send' : 'Hold to talk'}
       onPressIn={() => {
-        setTalking(true);
-        talk.start().then((started) => setTalking(started), (error: Error) => {
-          setTalking(false);
+        onTalking(true);
+        talk.start().then((started) => onTalking(started), (error: Error) => {
+          onTalking(false);
           onProblem(error.message);
         });
       }}
       onPressOut={() => {
-        setTalking(false);
+        onTalking(false);
         talk.stop().catch((error: Error) => onProblem(error.message));
       }}
+      hitSlop={10}
       style={[styles.talk, talking && styles.talking]}
     >
-      <Icon name="mic" size={30} tint={talking ? color.white : color.blue} />
-      {talking && <Text style={styles.talkText}>Let go to send</Text>}
+      <Icon name="mic" size={28} tint={talking ? color.white : color.blue} />
     </Pressable>
   );
 }
@@ -582,6 +624,8 @@ function Detail({ icon, title, detail }: { icon: Parameters<typeof Icon>[0]['nam
   );
 }
 
+const micSize = 52;
+
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: color.tile },
   fill: { flex: 1 },
@@ -590,18 +634,21 @@ const styles = StyleSheet.create({
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0, 0, 0, 0.45)' },
   banner: {
     position: 'absolute',
-    left: 10,
-    right: 10,
+    left: 8,
+    right: 8,
     minHeight: 84,
     paddingVertical: 12,
-    paddingHorizontal: 18,
-    borderRadius: 16,
+    paddingHorizontal: 20,
+    borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     backgroundColor: color.green,
     boxShadow: '0 2px 8px rgba(0, 0, 0, 0.25)',
   },
+  besideMic: { paddingRight: micSize + 24 },
+  mic: { position: 'absolute', right: 20 },
+  plainWhite: { borderWidth: 0 },
   alert: { backgroundColor: color.yellow },
   alertBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
   urgent: { backgroundColor: color.red },
@@ -619,8 +666,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   darkTag: { color: color.text, borderColor: 'rgba(31, 31, 31, 0.5)' },
-  demo: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: color.white },
-  demoText: { color: color.green, fontSize: 12, fontWeight: '700' },
   notes: { position: 'absolute', left: 14, right: 84, alignItems: 'flex-start', gap: 8 },
   regroup: {
     alignSelf: 'stretch',
@@ -640,21 +685,15 @@ const styles = StyleSheet.create({
   },
   sharePrompt: { position: 'absolute', left: 14, right: 84, padding: 14, gap: 10, borderRadius: 18, backgroundColor: 'rgba(31, 31, 31, 0.88)' },
   stripText: { color: color.white, fontSize: 14 },
-  talkPlace: { position: 'absolute', right: 14 },
   talk: {
-    minWidth: 64,
-    height: 64,
-    paddingHorizontal: 16,
-    borderRadius: 32,
-    flexDirection: 'row',
+    width: micSize,
+    height: micSize,
+    borderRadius: micSize / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
     backgroundColor: color.white,
-    boxShadow: '0 1px 5px rgba(0, 0, 0, 0.28)',
   },
   talking: { backgroundColor: color.red },
-  talkText: { color: color.white, fontSize: 16, fontWeight: '600' },
   label: { marginTop: 16, marginBottom: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   side: { position: 'absolute', right: 14, gap: 12 },
