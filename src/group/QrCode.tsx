@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
-import { PixelRatio, StyleSheet, View } from 'react-native';
+import { PixelRatio, View } from 'react-native';
 import qrcode from 'qrcode-generator';
-import { color } from '../theme';
+import { themed } from '../theme';
 
 /** Scanners need this many empty cells around the code. */
 const quietZone = 4;
 
 export function QrCode({ value, label, size = 220 }: { value: string; label: string; size?: number }) {
+  const styles = useStyles();
   const { rows, count } = useMemo(() => darkRuns(value), [value]);
   // Whole pixels of the screen, because hairline gaps between cells stop scanners.
   const cell = Math.floor(PixelRatio.getPixelSizeForLayoutSize(size) / (count + quietZone * 2)) / PixelRatio.get();
@@ -44,7 +45,7 @@ function darkRuns(value: string) {
   return { rows, count };
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   code: { alignSelf: 'center', backgroundColor: color.white, borderRadius: 12 },
   dark: { position: 'absolute', backgroundColor: '#000000' },
-});
+}));

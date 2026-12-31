@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { recorder as rideStore } from './backgroundLocation';
 import type { Upcoming } from './group/PlanRide';
-import { Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, text } from './group/ui';
+import { Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, useText } from './group/ui';
 import { rideToGpx } from './plan/gpx';
 import { shareGpx } from './plan/planFiles';
 import { formatDistance, formatElapsed, formatSpeed, isStandingStill, rideStats, type Ride } from './ride';
 import { RideMap } from './RideMap';
-import { color } from './theme';
+import { themed, useColors } from './theme';
 import { useRoughPlace } from './useRoughPlace';
 import type { useRideRecorder } from './useRideRecorder';
 
@@ -23,6 +23,9 @@ export function SoloRide({ recorder, upcoming, onBack }: {
   upcoming: Upcoming | null;
   onBack: () => void;
 }) {
+  const styles = useStyles();
+  const text = useText();
+  const color = useColors();
   const reviewing = recorder.review !== null;
   const recording = recorder.current !== null;
   const { top, bottom } = useSafeAreaInsets();
@@ -97,7 +100,7 @@ export function SoloRide({ recorder, upcoming, onBack }: {
           <SheetTitle title="Solo ride" />
           <Text style={text.body}>Records your route, distance and time, also with the phone locked. Rides stay on this phone.</Text>
           <Problem>{recorder.message}</Problem>
-          {recorder.loading && <ActivityIndicator color={color.blue} accessibilityLabel="Loading rides" />}
+          {recorder.loading && <ActivityIndicator color={color.link} accessibilityLabel="Loading rides" />}
           {upcoming && <Row icon="event" title={upcoming.name} detail={upcoming.detail} onPress={upcoming.onOpen} />}
           {recorder.ready && recorder.savedRides.map((saved) => (
             <Row
@@ -134,6 +137,8 @@ function RecordingBanner({ ride, recorder, onHeight }: {
   recorder: ReturnType<typeof useRideRecorder>;
   onHeight: (height: number) => void;
 }) {
+  const styles = useStyles();
+  const color = useColors();
   const now = useClock();
   const recording = recorder.status === 'Recording';
   const [title, detail] = !recorder.tracking ? ['Recording stopped', 'Your route is not being recorded']
@@ -147,7 +152,7 @@ function RecordingBanner({ ride, recorder, onHeight }: {
       onLayout={({ nativeEvent }) => onHeight(nativeEvent.layout.height)}
       style={[styles.banner, !good && styles.warning]}
     >
-      <Icon name={good ? 'two-wheeler' : recorder.tracking ? 'gps-not-fixed' : 'gps-off'} size={32} tint={good ? color.white : color.text} />
+      <Icon name={good ? 'two-wheeler' : recorder.tracking ? 'gps-not-fixed' : 'gps-off'} size={32} tint={good ? color.white : color.onYellow} />
       <View style={styles.fill}>
         <Text numberOfLines={2} style={[styles.bannerTitle, !good && styles.dark]}>{title}</Text>
         <Text style={[styles.bannerText, !good && styles.dark]}>{detail}</Text>
@@ -157,6 +162,8 @@ function RecordingBanner({ ride, recorder, onHeight }: {
 }
 
 function RecordingTimes({ ride }: { ride: Ride }) {
+  const styles = useStyles();
+  const text = useText();
   const now = useClock();
   const { movingMs } = useMemo(() => rideStats(ride), [ride]);
   return (
@@ -170,6 +177,8 @@ function RecordingTimes({ ride }: { ride: Ride }) {
 }
 
 function RideReview({ ride, recorder }: { ride: Ride; recorder: ReturnType<typeof useRideRecorder> }) {
+  const styles = useStyles();
+  const color = useColors();
   const [newName, setNewName] = useState<string | null>(null);
   const stats = useMemo(() => rideStats(ride), [ride]);
   const endedAt = ride.endedAt ?? ride.startedAt;
@@ -245,7 +254,7 @@ function RideReview({ ride, recorder }: { ride: Ride; recorder: ReturnType<typeo
       <View style={styles.row}>
         {ride.points.length > 0 && <Pill grow icon="share" label="Share GPX" onPress={share} />}
         <RoundButton icon="edit" label="Rename ride" onPress={() => setNewName(ride.name ?? '')} />
-        <RoundButton icon="delete-outline" label="Delete ride" tint={color.red} onPress={confirmRemove} />
+        <RoundButton icon="delete-outline" label="Delete ride" tint={color.danger} onPress={confirmRemove} />
       </View>
     </>
   );
@@ -258,10 +267,12 @@ function gapNote(gaps: { from: number; to: number; meters: number }[]) {
 }
 
 function EmptyMap({ text }: { text: string }) {
+  const styles = useStyles();
   return <View style={styles.mapPlaceholder}><Text style={styles.placeholderText}>{text}</Text></View>;
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
+  const styles = useStyles();
   return (
     <View style={styles.metric}>
       <Text style={styles.muted}>{label}</Text>
@@ -270,7 +281,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   page: { flex: 1, backgroundColor: color.background },
   screen: { flex: 1, backgroundColor: color.tile },
   fill: { flex: 1 },
@@ -291,8 +302,8 @@ const styles = StyleSheet.create({
   warning: { backgroundColor: color.yellow },
   bannerTitle: { color: color.white, fontSize: 22, fontWeight: '500' },
   bannerText: { color: color.white, fontSize: 15, marginTop: 2 },
-  dark: { color: color.text },
-  card: { paddingHorizontal: 12, borderRadius: 14, overflow: 'hidden', backgroundColor: color.white },
+  dark: { color: color.onYellow },
+  card: { paddingHorizontal: 12, borderRadius: 14, overflow: 'hidden', backgroundColor: color.raised },
   bar: {
     position: 'absolute',
     left: 0,
@@ -305,7 +316,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.background,
     boxShadow: '0 -2px 10px rgba(0, 0, 0, 0.18)',
   },
-  distance: { color: color.green, fontSize: 21, fontWeight: '500' },
+  distance: { color: color.goText, fontSize: 21, fontWeight: '500' },
   startSheet: { maxHeight: '52%' },
   content: { paddingHorizontal: 18, paddingBottom: 18, gap: 18 },
   heading: { gap: 5 },
@@ -336,4 +347,4 @@ const styles = StyleSheet.create({
   metric: { flex: 1, minWidth: 125, padding: 14, borderRadius: 14, gap: 7, backgroundColor: color.field },
   metricValue: { color: color.text, fontSize: 24, fontWeight: '500', fontVariant: ['tabular-nums'] },
   footer: { flexDirection: 'row', paddingHorizontal: 18, paddingTop: 10, paddingBottom: 12 },
-});
+}));

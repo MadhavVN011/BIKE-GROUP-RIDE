@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Alert, BackHandler, Linking, Platform, Pressable, Share, StyleSheet, Switch, Text, View,
+  Alert, BackHandler, Linking, Platform, Pressable, Share, Switch, Text, View,
 } from 'react-native';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
@@ -9,13 +9,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LiveAlert, RecentUpdate } from '../live/liveView';
 import type { RideSnapshot } from '../live/protocol';
 import { meetingTime, planMessage } from '../plan/planText';
-import { color } from '../theme';
+import { themed, useColors } from '../theme';
 import { formatAge, type Route } from './groupRide';
 import { GroupMap } from './GroupMap';
 import { openUrl } from './openUrl';
 import { mapStop } from './PlanRide';
 import { QrCode } from './QrCode';
-import { Icon, Person, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, text } from './ui';
+import { Icon, Person, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, useText } from './ui';
 
 export function Lobby({
   ride, route, you, inviteLink, online, sharing, justCreated, alert, changed, onSharing, onStart, onChange, onRemove, onBack, onLeave,
@@ -39,6 +39,9 @@ export function Lobby({
   onBack: () => void;
   onLeave: () => void;
 }) {
+  const styles = useStyles();
+  const text = useText();
+  const color = useColors();
   // There is no push service, so a sleeping phone would miss the start.
   useKeepAwake();
   const { top } = useSafeAreaInsets();
@@ -166,7 +169,7 @@ export function Lobby({
               accessibilityLabel="Share my live location"
               value={sharing}
               onValueChange={onSharing}
-              trackColor={{ true: color.blue, false: '#C4C7CC' }}
+              trackColor={{ true: color.blue, false: color.switchOff }}
               thumbColor={color.white}
             />
           </View>
@@ -230,6 +233,7 @@ function ShareApp({ label, tint, children, onPress }: {
   children: React.ReactNode;
   onPress: () => void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={styles.app}>
       <View style={[styles.appIcon, { backgroundColor: tint }]}>{children}</View>
@@ -238,7 +242,7 @@ function ShareApp({ label, tint, children, onPress }: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   screen: { flex: 1, backgroundColor: color.tile },
   fill: { flex: 1 },
   centered: { textAlign: 'center' },
@@ -269,7 +273,7 @@ const styles = StyleSheet.create({
   code: {
     marginTop: 12,
     alignSelf: 'center',
-    color: color.blue,
+    color: color.link,
     fontSize: 38,
     fontWeight: '700',
     letterSpacing: 8,
@@ -289,4 +293,4 @@ const styles = StyleSheet.create({
     borderBottomColor: color.border,
   },
   participants: { marginTop: 14 },
-});
+}));

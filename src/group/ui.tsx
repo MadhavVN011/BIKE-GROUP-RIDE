@@ -1,10 +1,10 @@
 import type { ComponentProps, ComponentRef, ReactNode, Ref } from 'react';
 import {
-  Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle,
+  Pressable, ScrollView, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle,
 } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color } from '../theme';
+import { themed, useColors } from '../theme';
 import type { PlanStop } from '../live/protocol';
 import type { StatusKind } from './groupRide';
 
@@ -25,8 +25,9 @@ export const stopKinds: Record<PlanStop['kind'], { label: string; icon: IconName
   stop: { label: 'Other stop', icon: 'place' },
 };
 
-export function Icon({ name, size = 22, tint = color.text }: { name: IconName; size?: number; tint?: string }) {
-  return <MaterialIcons name={name} size={size} color={tint} />;
+export function Icon({ name, size = 22, tint }: { name: IconName; size?: number; tint?: string }) {
+  const color = useColors();
+  return <MaterialIcons name={name} size={size} color={tint ?? color.text} />;
 }
 
 export function Sheet({ children, footer, style, onHeight }: {
@@ -35,6 +36,7 @@ export function Sheet({ children, footer, style, onHeight }: {
   style?: StyleProp<ViewStyle>;
   onHeight?: (height: number) => void;
 }) {
+  const styles = useStyles();
   const { bottom } = useSafeAreaInsets();
   return (
     <View style={[styles.sheet, style]} onLayout={({ nativeEvent }) => onHeight?.(nativeEvent.layout.height)}>
@@ -58,7 +60,9 @@ export function Pill({ label, icon, primary = false, grow = false, disabled = fa
   disabled?: boolean;
   onPress: () => void;
 }) {
-  const tint = primary ? color.white : color.blue;
+  const styles = useStyles();
+  const color = useColors();
+  const tint = primary ? color.white : color.link;
   return (
     <Pressable
       accessibilityRole="button"
@@ -84,6 +88,7 @@ export function RoundButton({ icon, label, tint, size = 48, raised = false, styl
   style?: StyleProp<ViewStyle>;
   onPress: () => void;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -103,6 +108,7 @@ export function RoundButton({ icon, label, tint, size = 48, raised = false, styl
 }
 
 export function Avatar({ name, tint, size = 40 }: { name: string; tint: string; size?: number }) {
+  const styles = useStyles();
   return (
     <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: tint }]}>
       <Text allowFontScaling={false} style={[styles.initial, { fontSize: size * 0.44 }]}>{name[0]}</Text>
@@ -111,6 +117,8 @@ export function Avatar({ name, tint, size = 40 }: { name: string; tint: string; 
 }
 
 export function StatusTile({ kind, wide = false, onPress }: { kind: StatusKind; wide?: boolean; onPress: () => void }) {
+  const styles = useStyles();
+  const color = useColors();
   const { label, icon } = statuses[kind];
   const urgent = kind === 'help';
   return (
@@ -120,7 +128,7 @@ export function StatusTile({ kind, wide = false, onPress }: { kind: StatusKind; 
       style={({ pressed }) => [styles.tile, wide && styles.wideTile, pressed && styles.pressed]}
     >
       <View style={[styles.tileIcon, { backgroundColor: urgent ? color.red : color.yellow }]}>
-        <Icon name={icon} size={26} tint={urgent ? color.white : color.text} />
+        <Icon name={icon} size={26} tint={urgent ? color.white : color.onYellow} />
       </View>
       <Text style={styles.tileLabel}>{label}</Text>
     </Pressable>
@@ -134,6 +142,9 @@ export function Row({ icon, title, detail, trailing, onPress }: {
   trailing?: ReactNode;
   onPress: () => void;
 }) {
+  const styles = useStyles();
+  const text = useText();
+  const color = useColors();
   return (
     <View style={styles.row}>
       <Pressable
@@ -141,7 +152,7 @@ export function Row({ icon, title, detail, trailing, onPress }: {
         onPress={onPress}
         style={({ pressed }) => [styles.rowMain, pressed && styles.pressed]}
       >
-        <View style={styles.rowIcon}><Icon name={icon} tint={color.blue} /></View>
+        <View style={styles.rowIcon}><Icon name={icon} tint={color.link} /></View>
         <View style={styles.fill}>
           <Text style={text.strong}>{title}</Text>
           {detail ? <Text style={text.body}>{detail}</Text> : null}
@@ -154,6 +165,8 @@ export function Row({ icon, title, detail, trailing, onPress }: {
 }
 
 export function Person({ name, detail, tint, trailing }: { name: string; detail: string; tint: string; trailing?: ReactNode }) {
+  const styles = useStyles();
+  const text = useText();
   return (
     <View style={styles.person}>
       <Avatar name={name} tint={tint} />
@@ -168,6 +181,7 @@ export function Person({ name, detail, tint, trailing }: { name: string; detail:
 
 /** A choice that is on or off, or one of a few. */
 export function Chip({ label, chosen, onPress }: { label: string; chosen: boolean; onPress: () => void }) {
+  const styles = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -181,6 +195,8 @@ export function Chip({ label, chosen, onPress }: { label: string; chosen: boolea
 }
 
 export function Field({ label, ...input }: TextInputProps & { label: string; ref?: Ref<ComponentRef<typeof TextInput>> }) {
+  const styles = useStyles();
+  const color = useColors();
   return (
     <TextInput
       accessibilityLabel={label}
@@ -193,6 +209,8 @@ export function Field({ label, ...input }: TextInputProps & { label: string; ref
 }
 
 export function SheetTitle({ title, onBack }: { title: string; onBack?: () => void }) {
+  const styles = useStyles();
+  const text = useText();
   return (
     <View style={styles.sheetTitle}>
       {onBack && <RoundButton icon="arrow-back" label="Back" style={styles.plain} onPress={onBack} />}
@@ -202,16 +220,17 @@ export function SheetTitle({ title, onBack }: { title: string; onBack?: () => vo
 }
 
 export function Problem({ children }: { children: string | null }) {
+  const styles = useStyles();
   return children ? <Text accessibilityLiveRegion="polite" style={styles.problem}>{children}</Text> : null;
 }
 
-export const text = StyleSheet.create({
+export const useText = themed((color) => ({
   title: { color: color.text, fontSize: 22, fontWeight: '500' },
   strong: { color: color.text, fontSize: 16, fontWeight: '500' },
   body: { color: color.muted, fontSize: 14, lineHeight: 20 },
-});
+}));
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   sheet: {
     position: 'absolute',
     left: 0,
@@ -249,7 +268,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   pillLabel: { fontSize: 15, fontWeight: '500' },
   pressed: { opacity: 0.65 },
-  round: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.white },
+  round: { alignItems: 'center', justifyContent: 'center', backgroundColor: color.raised },
   outlined: { borderWidth: 1, borderColor: color.border },
   raised: { boxShadow: '0 1px 5px rgba(0, 0, 0, 0.28)' },
   avatar: { alignItems: 'center', justifyContent: 'center' },
@@ -290,19 +309,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chosenChip: { borderColor: color.blue, backgroundColor: color.paleBlue },
+  chosenChip: { borderColor: color.link, backgroundColor: color.paleBlue },
   chipLabel: { color: color.text, fontSize: 14 },
-  chosenChipLabel: { color: color.blue, fontWeight: '500' },
+  chosenChipLabel: { color: color.link, fontWeight: '500' },
   field: {
     minHeight: 54,
     paddingHorizontal: 16,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#D5DEE8',
+    borderColor: color.fieldBorder,
     backgroundColor: color.field,
     color: color.text,
     fontSize: 16,
   },
   sheetTitle: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 6 },
   problem: { color: color.warning, fontSize: 14, lineHeight: 20, marginVertical: 10 },
-});
+}));

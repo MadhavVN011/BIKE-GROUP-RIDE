@@ -1,6 +1,7 @@
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { meetingOn } from '../plan/planText';
-import { Chip, RoundButton, text } from './ui';
+import { Chip, RoundButton, useText } from './ui';
+import { themed } from '../theme';
 
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
@@ -10,6 +11,8 @@ const daysAhead = 14;
 
 /** Picks a day and a time in quarter hours. Null means no meeting time. */
 export function MeetTime({ value, onChange }: { value: number | null; onChange: (value: number | null) => void }) {
+  const styles = useStyles();
+  const text = useText();
   const today = startOfDay(Date.now());
   const days = Array.from({ length: daysAhead }, (_, index) => addDays(today, index));
 
@@ -49,9 +52,9 @@ function addDays(start: number, count: number) {
   return date.setDate(date.getDate() + count);
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   box: { marginTop: 14, gap: 8 },
   days: { gap: 8, paddingRight: 12 },
   time: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   clock: { minWidth: 96, textAlign: 'center', fontVariant: ['tabular-nums'] },
-});
+}));

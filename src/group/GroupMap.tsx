@@ -6,9 +6,9 @@ import { boundsOf, regionOf, roadAheadPadding } from '../map/camera';
 import { MapLine } from '../map/MapLine';
 import { DestinationPin } from '../map/DestinationPin';
 import { PlaceMarker } from '../map/PlaceMarker';
-import { mapStyle, ridingStyle } from '../map/style';
+import { mapStyle } from '../map/style';
 import { useRedraw } from '../map/useRedraw';
-import { color } from '../theme';
+import { themed, useColors, useIsDark } from '../theme';
 import {
   fitMargins, formatAge, gapLabel, hasLostSignal, positionAt,
   type Coordinate, type RiderState, type Route, type StatusKind,
@@ -52,6 +52,9 @@ export function GroupMap({
   onPan?: () => void;
   onLongPress?: (coordinate: Coordinate) => void;
 }) {
+  const styles = useStyles();
+  const color = useColors();
+  const dark = useIsDark();
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(0);
@@ -128,7 +131,7 @@ export function GroupMap({
         {...firstView}
         style={StyleSheet.absoluteFill}
         mapPadding={mapPadding}
-        customMapStyle={riding ? ridingStyle : mapStyle}
+        customMapStyle={mapStyle(dark, riding)}
         rotateEnabled={false}
         pitchEnabled={false}
         showsCompass={false}
@@ -214,14 +217,16 @@ function Spot({ place, heading, children }: {
   );
 }
 
-function RiderPin({ place, name, label: { kind, title, age }, tint = color.muted, onPress }: {
+function RiderPin({ place, name, label: { kind, title, age }, tint = '#5F6368', onPress }: {
   place: Coordinate;
   name: string;
   label: PinLabel;
   tint?: string;
   onPress: () => void;
 }) {
-  const redraw = useRedraw([name, kind, title, age, tint].join('|'));
+  const styles = useStyles();
+  const color = useColors();
+  const redraw = useRedraw([name, kind, title, age, tint, color.text].join('|'));
   const urgent = kind === 'help';
   const lost = kind === 'lost';
   const status = kind === 'lost' || kind === 'riding' || kind === 'off-route' ? null : statuses[kind];
@@ -240,7 +245,7 @@ function RiderPin({ place, name, label: { kind, title, age }, tint = color.muted
           <View style={styles.pinTip} />
           {status && (
             <View style={[styles.badge, urgent && styles.urgentBadge]}>
-              <Icon name={status.icon} size={11} tint={urgent ? color.white : color.text} />
+              <Icon name={status.icon} size={11} tint={urgent ? color.white : color.onYellow} />
             </View>
           )}
         </View>
@@ -262,9 +267,9 @@ function RiderPin({ place, name, label: { kind, title, age }, tint = color.muted
 const markerWidth = 160;
 const markerHeight = 48;
 const pinWidth = 40;
-const halo = { textShadowColor: color.white, textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } };
+const halo = { textShadowRadius: 6, textShadowOffset: { width: 0, height: 0 } };
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   here: {
     width: 20,
     height: 20,
@@ -320,10 +325,10 @@ const styles = StyleSheet.create({
   },
   urgentBadge: { backgroundColor: color.red },
   labels: { flex: 1, height: 38, justifyContent: 'center', alignItems: 'flex-start' },
-  labelBox: { maxWidth: '100%', paddingHorizontal: 4, borderRadius: 8, backgroundColor: 'rgba(255, 255, 255, 0.55)' },
-  label: { color: color.text, fontSize: 14, fontWeight: '600', ...halo },
+  labelBox: { maxWidth: '100%', paddingHorizontal: 4, borderRadius: 8, backgroundColor: color.haloBox },
+  label: { color: color.text, fontSize: 14, fontWeight: '600', textShadowColor: color.halo, ...halo },
   statusLabel: { color: color.statusText },
-  urgentLabel: { color: color.red },
+  urgentLabel: { color: color.danger },
   lostLabel: { color: color.muted },
-  age: { color: color.text, fontSize: 12, ...halo },
-});
+  age: { color: color.text, fontSize: 12, textShadowColor: color.halo, ...halo },
+}));

@@ -7,10 +7,10 @@ import { boundsOf, regionOf } from './map/camera';
 import { MapLine } from './map/MapLine';
 import { PlaceMarker } from './map/PlaceMarker';
 import { DestinationPin } from './map/DestinationPin';
-import { mapStyle, ridingStyle } from './map/style';
+import { mapStyle } from './map/style';
 import { useRedraw } from './map/useRedraw';
 import { formatElapsed, maximumAccuracyMeters, routeSegments, type RideStop, type TrackPoint } from './ride';
-import { color } from './theme';
+import { themed, useColors, useIsDark } from './theme';
 import type { RoughPlace } from './useRoughPlace';
 
 /** While recording, only the points after the last full block are sent to the map again. */
@@ -31,6 +31,9 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
   /** What covers the map. With this it fills the screen instead of being a picture on a page. */
   padding?: { top: number; bottom: number };
 }) {
+  const styles = useStyles();
+  const color = useColors();
+  const dark = useIsDark();
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
   const [following, setFollowing] = useState(true);
@@ -65,7 +68,7 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
         {...firstView}
         style={StyleSheet.absoluteFill}
         mapPadding={mapPadding}
-        customMapStyle={padding ? ridingStyle : mapStyle}
+        customMapStyle={mapStyle(dark, padding !== undefined)}
         showsCompass={false}
         rotateEnabled={false}
         pitchEnabled={false}
@@ -103,6 +106,7 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
 }
 
 function LatestPlace({ place }: { place: Coordinate }) {
+  const styles = useStyles();
   const redraw = useRedraw('');
   return (
     <Marker coordinate={placeOf(place)} anchor={{ x: 0.5, y: 0.5 }} tappable={false} tracksViewChanges={redraw}>
@@ -119,7 +123,7 @@ function linesOf(points: TrackPoint[]) {
   return routeSegments(points).filter((segment) => segment.length > 1);
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   frame: {
     aspectRatio: 1.22,
     minHeight: 225,
@@ -140,4 +144,4 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 14,
   },
-});
+}));

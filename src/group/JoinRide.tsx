@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Text, View } from 'react-native';
 import { CameraView } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { parseInvite, type RidePreview } from '../live/protocol';
 import { meetingTime } from '../plan/planText';
-import { color } from '../theme';
-import { Field, Pill, Problem, RoundButton, Row, text } from './ui';
+import { themed, useColors } from '../theme';
+import { Field, Pill, Problem, RoundButton, Row, useText } from './ui';
 
 export function JoinRide({ invite, busy, problem, preview, onJoin, onBack }: {
   /** A code from an invite link, or empty. */
@@ -16,6 +16,9 @@ export function JoinRide({ invite, busy, problem, preview, onJoin, onBack }: {
   onJoin: (code: string) => void;
   onBack: () => void;
 }) {
+  const styles = useStyles();
+  const text = useText();
+  const color = useColors();
   const insets = useSafeAreaInsets();
   const [entry, setEntry] = useState(invite);
   const [ride, setRide] = useState<RidePreview | null>(null);
@@ -92,7 +95,7 @@ export function JoinRide({ invite, busy, problem, preview, onJoin, onBack }: {
             }}
           />
         )}
-        {looking && <ActivityIndicator color={color.blue} style={styles.waiting} accessibilityLabel="Looking for the ride" />}
+        {looking && <ActivityIndicator color={color.link} style={styles.waiting} accessibilityLabel="Looking for the ride" />}
         {ride && (
           <View style={styles.ride}>
             <Text style={text.title}>{ride.name || `Ride to ${ride.destination}`}</Text>
@@ -128,7 +131,7 @@ export function JoinRide({ invite, busy, problem, preview, onJoin, onBack }: {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   screen: { flex: 1, backgroundColor: color.background },
   fill: { flex: 1 },
   plain: { borderWidth: 0, backgroundColor: 'transparent' },
@@ -137,6 +140,6 @@ const styles = StyleSheet.create({
   code: { fontSize: 22, letterSpacing: 2 },
   waiting: { marginVertical: 12 },
   ride: { padding: 18, gap: 6, borderRadius: 16, backgroundColor: color.field },
-  live: { color: color.green, fontSize: 16, fontWeight: '600' },
+  live: { color: color.goText, fontSize: 16, fontWeight: '600' },
   footer: { flexDirection: 'row', paddingHorizontal: 18 },
-});
+}));

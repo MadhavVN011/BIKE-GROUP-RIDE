@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type Dispatch, type SetStateAction } from 'react';
 import {
-  ActivityIndicator, Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Alert, BackHandler, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,14 +13,14 @@ import { importRouteFile, shareGpx } from '../plan/planFiles';
 import { plans, type SavedPlan } from '../plan/plans';
 import { googleMapsUrl, meetingTime } from '../plan/planText';
 import { findRoute } from '../plan/routing';
-import { color } from '../theme';
+import { themed, useColors } from '../theme';
 import { formatDuration, measureRoute, positionAt, type Coordinate, type RouteData } from './groupRide';
 import { GroupMap } from './GroupMap';
 import { MeetTime } from './MeetTime';
 import { findNearby, nearbyPlaces } from './nearby';
 import { openUrl } from './openUrl';
 import sampleRoutes from './routes.json';
-import { Chip, Field, Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, stopKinds, text } from './ui';
+import { Chip, Field, Icon, Pill, Problem, RoundButton, Row, Sheet, SheetTitle, stopKinds, useText } from './ui';
 
 /** What the next chosen place is for. */
 type Searching = 'destination' | 'start' | PlanStop['kind'];
@@ -55,6 +55,9 @@ type ChangedRide = {
 
 /** Plans a new ride, or changes the one this captain has already shared. */
 export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & (NewRide | ChangedRide)) {
+  const styles = useStyles();
+  const text = useText();
+  const color = useColors();
   const { changing } = mode;
   const { top } = useSafeAreaInsets();
   const { step, start, destination, vias, avoidHighways, avoidTolls, route, savedId } = draft;
@@ -353,7 +356,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
       {search.places.map((place) => (
         <Row key={place.id} icon="place" title={place.name} detail={place.detail} onPress={() => void choose(place)} />
       ))}
-      {search.searching && <ActivityIndicator color={color.blue} style={styles.waiting} accessibilityLabel="Searching" />}
+      {search.searching && <ActivityIndicator color={color.link} style={styles.waiting} accessibilityLabel="Searching" />}
       {searching && !typing && <Text style={[text.body, styles.waiting]}>Type a name, or hold a point on the map.</Text>}
       {!search.searching && search.message && <Text style={[text.body, styles.waiting]}>{search.message}</Text>}
       <Problem>{trouble}</Problem>
@@ -383,7 +386,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
               size={54}
               icon="my-location"
               label="Show where you are"
-              tint={color.blue}
+              tint={color.link}
               onPress={async () => {
                 if (await here.locate()) setRecenter((count) => count + 1);
                 else setTrouble('Your location is not available. Allow location in your phone settings.');
@@ -503,7 +506,7 @@ export function PlanRide({ draft, onDraft, busy, problem, ...mode }: Planning & 
                 </Text>
                 <Text style={text.body}>{destination?.detail ?? route?.region}</Text>
                 {route && !waiting && <Text style={text.strong}>{routeSize(route)}</Text>}
-                {waiting && <ActivityIndicator color={color.blue} style={styles.waiting} accessibilityLabel="Finding a route" />}
+                {waiting && <ActivityIndicator color={color.link} style={styles.waiting} accessibilityLabel="Finding a route" />}
                 <Problem>{trouble}</Problem>
                 {wanted && !route && !waiting && (
                   <Pill icon="refresh" label="Try again" onPress={() => setAttempt(attempt + 1)} />
@@ -758,7 +761,7 @@ function withTimeout<T>(work: Promise<T>, milliseconds: number) {
   ]);
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   screen: { flex: 1, backgroundColor: color.tile },
   locate: { position: 'absolute', right: 14 },
   fill: { flex: 1 },
@@ -771,7 +774,7 @@ const styles = StyleSheet.create({
     borderRadius: 27,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: color.white,
+    backgroundColor: color.raised,
     boxShadow: '0 1px 6px rgba(0, 0, 0, 0.25)',
   },
   searchInput: { flex: 1, borderWidth: 0, backgroundColor: 'transparent', paddingLeft: 20, fontSize: 18 },
@@ -785,7 +788,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: color.white,
+    backgroundColor: color.raised,
     boxShadow: '0 1px 4px rgba(0, 0, 0, 0.22)',
   },
   nearbyLabel: { color: color.text, fontSize: 14, fontWeight: '500' },
@@ -801,4 +804,4 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   destination: { paddingVertical: 14, gap: 2, borderBottomWidth: 1, borderBottomColor: color.border },
   credit: { color: color.muted, fontSize: 12, marginTop: 14 },
-});
+}));

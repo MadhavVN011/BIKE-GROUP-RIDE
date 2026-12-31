@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Linking from 'expo-linking';
 import Storage from 'expo-sqlite/kv-store';
@@ -10,8 +10,9 @@ import { LiveRide } from './src/group/LiveRide';
 import { Lobby } from './src/group/Lobby';
 import { mapStop, PlanRide, type Upcoming } from './src/group/PlanRide';
 import { ProfileSheet } from './src/group/ProfileSheet';
-import { Pill, text } from './src/group/ui';
+import { Pill, useText } from './src/group/ui';
 import { useDemoRide } from './src/group/useDemoRide';
+import { applyChosenLook } from './src/appearance';
 import { announceFailure, serverUrl, session } from './src/live/liveSession';
 import { parseInvite, type NewRider, type RidePlan, type RideSnapshot } from './src/live/protocol';
 import type { ActiveSession } from './src/live/session';
@@ -22,13 +23,14 @@ import { draftOf, emptyDraft, routeChoices, type Draft } from './src/plan/draft'
 import { meetingTime } from './src/plan/planText';
 import { loadProfile, type Profile } from './src/profile';
 import { SoloRide } from './src/SoloRide';
-import { color } from './src/theme';
+import { themed, useColors } from './src/theme';
 import { useRideRecorder } from './src/useRideRecorder';
 
 export default function App() {
+  useState(applyChosenLook);
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style="auto" />
       <Home />
     </SafeAreaProvider>
   );
@@ -58,6 +60,7 @@ const named = (plan: RidePlan) => ({ ...plan, name: plan.name || `Ride to ${plan
 type Recorder = ReturnType<typeof useRideRecorder>;
 
 function Home() {
+  const styles = useStyles();
   const recorder = useRideRecorder();
   const { state, restored, alerts, recent } = useSession();
   /** A new object for every tap, because the same invite can be opened twice. */
@@ -410,16 +413,19 @@ function DemoRide({ plan, onEnd }: { plan: RidePlan; onEnd: () => void }) {
 }
 
 function Waiting({ message, onLeave }: { message: string | null; onLeave?: () => void }) {
+  const styles = useStyles();
+  const text = useText();
+  const color = useColors();
   return (
     <View style={[styles.screen, styles.waiting]}>
-      <ActivityIndicator color={color.blue} accessibilityLabel="Loading" />
+      <ActivityIndicator color={color.link} accessibilityLabel="Loading" />
       {message && <Text style={text.body}>{message}</Text>}
       {onLeave && <Pill label="Leave ride" onPress={onLeave} />}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   screen: { flex: 1, backgroundColor: color.background },
   waiting: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
-});
+}));

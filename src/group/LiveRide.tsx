@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   Alert, BackHandler, Pressable, StyleSheet, Switch, Text, View, type LayoutChangeEvent,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color } from '../theme';
+import { themed, useColors } from '../theme';
 import {
   formatAge, formatDuration, formatGap, gapPhrase, guidanceAt, hasLostSignal, inRoadOrder, nextTurn, positionAt,
   type Coordinate, type RiderState, type Route, type StatusKind, type Turn,
@@ -15,7 +14,7 @@ import { GroupMap, type Camera, type Stop } from './GroupMap';
 import { findNearby, nearbyPlaces } from './nearby';
 import { openUrl } from './openUrl';
 import {
-  Avatar, Chip, Icon, Pill, RoundButton, Row, Sheet, StatusTile, statuses, text, type IconName,
+  Avatar, Chip, Icon, Pill, RoundButton, Row, Sheet, StatusTile, statuses, type IconName, useText,
 } from './ui';
 import { alertIcons, type AlertKind, type LiveView } from '../live/liveView';
 
@@ -43,6 +42,9 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
   /** Ends the ride for everyone when you are captain, and leaves it otherwise. */
   onEnd: () => void;
 }) {
+  const styles = useStyles();
+  const text = useText();
+  const color = useColors();
   useKeepAwake();
   const { top, bottom } = useSafeAreaInsets();
   const [camera, setCamera] = useState<Camera>('follow');
@@ -164,7 +166,6 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
 
   return (
     <View style={styles.screen}>
-      <StatusBar style="dark" />
       <GroupMap
         route={route}
         camera={camera}
@@ -245,7 +246,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
                 <RoundButton
                   icon="call"
                   label={`Call ${emergencyNumber}`}
-                  tint={color.red}
+                  tint={color.danger}
                   onPress={() => openUrl(`tel:${emergencyNumber}`)}
                 />
               )}
@@ -276,7 +277,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
           {regrouping && (
             <View style={styles.regroup}>
               <View style={styles.regroupLine}>
-                <Icon name="groups" size={26} tint={color.blue} />
+                <Icon name="groups" size={26} tint={color.link} />
                 <View style={styles.fill}>
                   <Text numberOfLines={2} style={text.strong}>{regrouping.title}</Text>
                   {regrouping.gap !== '' && <Text style={text.body}>{regrouping.gap}</Text>}
@@ -312,7 +313,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
           >
             <View style={styles.fill}>
               <View style={styles.bannerLine}>
-                <Icon name={alertIcon(alert.kind)} size={24} tint={urgent ? color.white : color.text} />
+                <Icon name={alertIcon(alert.kind)} size={24} tint={urgent ? color.white : color.onYellow} />
                 <Text style={[styles.bannerTitle, !urgent && styles.dark]}>{alert.title}</Text>
               </View>
               <View style={styles.bannerLine}>
@@ -328,7 +329,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
             icon="close"
             label="Dismiss alert"
             size={44}
-            tint={urgent ? color.white : color.text}
+            tint={urgent ? color.white : color.onYellow}
             style={styles.plain}
             onPress={ride.dismissAlert}
           />
@@ -476,7 +477,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
                     accessibilityLabel="Share my live location"
                     value={ride.sharing}
                     onValueChange={ride.setSharing}
-                    trackColor={{ true: color.blue, false: '#C4C7CC' }}
+                    trackColor={{ true: color.blue, false: color.switchOff }}
                     thumbColor={color.white}
                   />
                 )}
@@ -486,7 +487,7 @@ export function LiveRide({ route, stops, ride, talk, onChange, onEnd }: {
           {ride.recent.length > 0 && <Text accessibilityRole="header" style={[text.strong, styles.label]}>Recent updates</Text>}
           {ride.recent.map(({ id, kind, title, detail: more, at }) => (
             <View key={id} style={styles.update}>
-              <Icon name={alertIcon(kind)} tint={kind === 'help' ? color.red : color.muted} />
+              <Icon name={alertIcon(kind)} tint={kind === 'help' ? color.danger : color.muted} />
               <View style={styles.fill}>
                 <Text style={text.strong}>{title}</Text>
                 <Text style={text.body}>{[more, formatAge((Date.now() - at) / 1000)].filter(Boolean).join(' · ')}</Text>
@@ -577,6 +578,8 @@ function TalkButton({ talk, talking, onTalking, onProblem }: {
   onTalking: (talking: boolean) => void;
   onProblem: (message: string) => void;
 }) {
+  const styles = useStyles();
+  const color = useColors();
   // The ride can end, or an alert can open, while the button is held. Then nothing reports the release.
   useEffect(() => talk.cancel, []);
   return (
@@ -603,6 +606,8 @@ function TalkButton({ talk, talking, onTalking, onProblem }: {
 }
 
 function PanelTitle({ title, avatar, onClose }: { title: string; avatar?: React.ReactNode; onClose: () => void }) {
+  const styles = useStyles();
+  const text = useText();
   return (
     <View style={styles.panelTitle}>
       {avatar}
@@ -613,6 +618,8 @@ function PanelTitle({ title, avatar, onClose }: { title: string; avatar?: React.
 }
 
 function Detail({ icon, title, detail }: { icon: Parameters<typeof Icon>[0]['name']; title: string; detail: string }) {
+  const styles = useStyles();
+  const text = useText();
   return (
     <View style={styles.detail}>
       <Icon name={icon} size={26} />
@@ -626,7 +633,7 @@ function Detail({ icon, title, detail }: { icon: Parameters<typeof Icon>[0]['nam
 
 const micSize = 52;
 
-const styles = StyleSheet.create({
+const useStyles = themed((color) => ({
   screen: { flex: 1, backgroundColor: color.tile },
   fill: { flex: 1 },
   shrink: { flexShrink: 1 },
@@ -648,14 +655,14 @@ const styles = StyleSheet.create({
   },
   besideMic: { paddingRight: micSize + 24 },
   mic: { position: 'absolute', right: 20 },
-  plainWhite: { borderWidth: 0 },
+  plainWhite: { borderWidth: 0, backgroundColor: color.white },
   alert: { backgroundColor: color.yellow },
   alertBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
   urgent: { backgroundColor: color.red },
   bannerLine: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
   bannerTitle: { flexShrink: 1, color: color.white, fontSize: 22, fontWeight: '500' },
   bannerText: { color: color.white, fontSize: 17 },
-  dark: { color: color.text },
+  dark: { color: color.onYellow },
   tag: {
     paddingHorizontal: 8,
     paddingVertical: 1,
@@ -665,14 +672,14 @@ const styles = StyleSheet.create({
     color: color.white,
     fontSize: 16,
   },
-  darkTag: { color: color.text, borderColor: 'rgba(31, 31, 31, 0.5)' },
+  darkTag: { color: color.onYellow, borderColor: 'rgba(31, 31, 31, 0.5)' },
   notes: { position: 'absolute', left: 14, right: 84, alignItems: 'flex-start', gap: 8 },
   regroup: {
     alignSelf: 'stretch',
     padding: 12,
     gap: 8,
     borderRadius: 18,
-    backgroundColor: color.white,
+    backgroundColor: color.raised,
     boxShadow: '0 1px 5px rgba(0, 0, 0, 0.28)',
   },
   regroupLine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -721,8 +728,8 @@ const styles = StyleSheet.create({
   },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   barStatus: { gap: 2 },
-  barTitle: { color: color.green, fontSize: 21, fontWeight: '500' },
-  urgentText: { color: color.red },
+  barTitle: { color: color.goText, fontSize: 21, fontWeight: '500' },
+  urgentText: { color: color.danger },
   panelTitle: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   rider: { flexDirection: 'row', gap: 14 },
@@ -741,4 +748,4 @@ const styles = StyleSheet.create({
   riderText: { flex: 1, minHeight: 76, justifyContent: 'center' },
   divided: { borderBottomWidth: 1, borderBottomColor: color.border },
   detail: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 14 },
-});
+}));
