@@ -1,0 +1,66 @@
+// What the live ride screen needs, whether the riders are real or simulated.
+import type { IconName } from '../group/ui.tsx';
+import type { RiderState, StatusKind } from '../group/groupRide.ts';
+import type { RegroupView } from './regroup.ts';
+
+export type AlertKind =
+  | StatusKind | 'joined' | 'left' | 'message' | 'voice' | 'regroup' | 'plan'
+  | 'off-route' | 'back-on-route' | 'behind' | 'no-signal' | 'stop' | 'ended';
+
+export type LiveAlert = {
+  id: string;
+  kind: AlertKind;
+  /** The rider it is about, or null when it is about you or the ride. */
+  riderId: string | null;
+  title: string;
+  detail: string;
+  /** Stays until dismissed, and cannot be replaced by a routine alert. */
+  urgent: boolean;
+};
+
+/** Something another rider did, to read again after its alert has gone. */
+export type RecentUpdate = Pick<LiveAlert, 'id' | 'kind' | 'riderId' | 'title' | 'detail'> & { /** Unix milliseconds on this phone. */ at: number };
+
+export type LiveView = {
+  demo: boolean;
+  /** Seconds. The clock used by seenAt and status.since. */
+  now: number;
+  you: RiderState;
+  riders: RiderState[];
+  captain: boolean;
+  connection: 'online' | 'connecting' | 'offline';
+  /** False until your own position is known well enough to show. */
+  located: boolean;
+  offRoute: boolean;
+  alert: LiveAlert | null;
+  dismissAlert: () => void;
+  /** The group really has your current status. */
+  statusSent: boolean;
+  shareStatus: (kind: StatusKind) => void;
+  clearStatus: () => void;
+  sendMessage: (text: string) => void;
+  regroup: (stopId: string | null) => void;
+  /** The captain says everyone is there. */
+  regrouped: () => void;
+  /** The current request to regroup. */
+  regrouping: RegroupView | null;
+  /** Newest first. */
+  recent: RecentUpdate[];
+  sharing: boolean;
+  setSharing: (on: boolean) => void;
+};
+
+export const alertIcons: Record<Exclude<AlertKind, StatusKind>, IconName> = {
+  joined: 'person-add-alt',
+  left: 'person-remove',
+  message: 'chat',
+  voice: 'mic',
+  regroup: 'groups',
+  plan: 'edit-calendar',
+  'off-route': 'wrong-location',
+  'back-on-route': 'check',
+  behind: 'social-distance',
+  'no-signal': 'signal-wifi-off',
+  stop: 'place',
+  ended: 'flag',
+};

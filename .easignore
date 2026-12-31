@@ -1,0 +1,8 @@
+# What Expo does not get to see. This file replaces .gitignore for uploads.
+node_modules/
+.expo/
+dist/
+server/
+test/
+.env*.local
+*.apk

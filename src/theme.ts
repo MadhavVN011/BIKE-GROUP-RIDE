@@ -1,0 +1,17 @@
+export const color = {
+  background: '#FDFDFD',
+  text: '#1F1F1F',
+  muted: '#5F6368',
+  border: '#E3E6EA',
+  field: '#EEF3F8',
+  tile: '#E3ECEF',
+  blue: '#1A6FE3',
+  paleBlue: '#E8F0FE',
+  green: '#0F7540',
+  success: '#1E8E4E',
+  yellow: '#FBBC04',
+  statusText: '#8A5A00',
+  red: '#D92D20',
+  warning: '#9A4B00',
+  white: '#FFFFFF',
+};

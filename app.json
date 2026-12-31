@@ -1,0 +1,90 @@
+{
+  "expo": {
+    "name": "Bike Ride Group",
+    "slug": "bike-group-ride",
+    "owner": "mnairskandhams",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "platforms": [
+      "android",
+      "ios"
+    ],
+    "userInterfaceStyle": "light",
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Bike Ride Group to use your location to record a ride you start and, if you turn it on, to show it to riders in your ride. This also works while your phone is locked.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false,
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Bike Ride Group to use the camera to scan a ride code.",
+          "microphonePermission": "Allow Bike Ride Group to use the microphone for voice messages to your group.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Bike Ride Group to use the microphone for voice messages to your group.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1A6FE3",
+          "enableRemoteNotifications": false,
+          "icon": "./assets/notification-icon.png"
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      "expo-sqlite"
+    ],
+    "scheme": "bikeridegroup",
+    "updates": {
+      "url": "https://u.expo.dev/64b2212f-448a-4226-89f6-1d9aa6d7ba4d"
+    },
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "android": {
+      "package": "com.bikeridegroup.app",
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "monochromeImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#1A6FE3"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.bikeridegroup.app"
+    },
+    "icon": "./assets/icon.png",
+    "extra": {
+      "eas": {
+        "projectId": "64b2212f-448a-4226-89f6-1d9aa6d7ba4d"
+      }
+    }
+  }
+}
