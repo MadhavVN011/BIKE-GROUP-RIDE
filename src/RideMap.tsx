@@ -5,6 +5,7 @@ import type { Coordinate } from './group/groupRide';
 import { Pill } from './group/ui';
 import { boundsOf, regionOf } from './map/camera';
 import { MapLine } from './map/MapLine';
+import { NightCover } from './map/NightCover';
 import { PlaceMarker } from './map/PlaceMarker';
 import { DestinationPin } from './map/DestinationPin';
 import { mapStyle } from './map/style';
@@ -36,6 +37,7 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
   const dark = useIsDark();
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [following, setFollowing] = useState(true);
   const first = points[0];
   const last: TrackPoint | undefined = points[points.length - 1];
@@ -75,7 +77,10 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
         toolbarEnabled={false}
         poiClickEnabled={false}
         moveOnMarkerPress={false}
+        // Only read when the map opens. It also sets the color of parts that have not loaded.
+        userInterfaceStyle={dark ? 'dark' : 'light'}
         onMapReady={() => setReady(true)}
+        onMapLoaded={() => setLoaded(true)}
         onRegionChangeStart={(_, { isGesture }) => {
           if (isGesture) setFollowing(false);
         }}
@@ -95,6 +100,7 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
           <DestinationPin coordinate={last} label="Finish" />
         )}
       </MapView>
+      {dark && <NightCover loaded={loaded} />}
       {recording && !following && latest && (
         // Above Google's logo, which has to stay visible.
         <View style={[styles.recenter, { bottom: (padding?.bottom ?? 0) + 36 }]}>

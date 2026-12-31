@@ -4,6 +4,7 @@ import MapView, { Marker } from 'react-native-maps';
 import type { EdgeInsets } from 'react-native-safe-area-context';
 import { boundsOf, regionOf, roadAheadPadding } from '../map/camera';
 import { MapLine } from '../map/MapLine';
+import { NightCover } from '../map/NightCover';
 import { DestinationPin } from '../map/DestinationPin';
 import { PlaceMarker } from '../map/PlaceMarker';
 import { mapStyle } from '../map/style';
@@ -57,6 +58,7 @@ export function GroupMap({
   const dark = useIsDark();
   const map = useRef<MapView>(null);
   const [ready, setReady] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [height, setHeight] = useState(0);
   const lastMoveAt = useRef(0);
   const lines = useMemo(() => route ? [route.points] : [], [route]);
@@ -139,7 +141,10 @@ export function GroupMap({
         toolbarEnabled={false}
         poiClickEnabled={false}
         moveOnMarkerPress={false}
+        // Only read when the map opens. It also sets the color of parts that have not loaded.
+        userInterfaceStyle={dark ? 'dark' : 'light'}
         onMapReady={() => setReady(true)}
+        onMapLoaded={() => setLoaded(true)}
         onRegionChangeStart={(_, { isGesture }) => {
           if (isGesture) onPan?.();
         }}
@@ -169,6 +174,7 @@ export function GroupMap({
           </Spot>
         )}
       </MapView>
+      {dark && <NightCover loaded={loaded} />}
     </View>
   );
 }
