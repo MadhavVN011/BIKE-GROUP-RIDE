@@ -93,7 +93,8 @@ export function RideMap({ points = noPoints, stops = [], recording = false, here
         )}
       </MapView>
       {recording && !following && latest && (
-        <View style={[styles.recenter, { bottom: (padding?.bottom ?? 0) + 16 }]}>
+        // Above Google's logo, which has to stay visible.
+        <View style={[styles.recenter, { bottom: (padding?.bottom ?? 0) + 36 }]}>
           <Pill icon="navigation" label="Re-center" onPress={() => setFollowing(true)} />
         </View>
       )}
